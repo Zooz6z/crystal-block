@@ -1,0 +1,38 @@
+name: crystal_block
+description: Crystal Block — 8x8 Liquid Glass Puzzle Game with Auto-Morphing Worlds, Sparkling Audio, and AdMob.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  liquid_glass_widgets: ^1.31.0
+  lucide_icons_flutter: ^3.1.9
+  google_fonts: ^6.2.1
+  google_mobile_ads: ^5.3.0
+  audioplayers: ^6.1.0
+  shared_preferences: ^2.5.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/app_icon.png
+    - assets/audio/click.wav
+    - assets/audio/pickup.wav
+    - assets/audio/place.wav
+    - assets/audio/invalid.wav
+    - assets/audio/gem.wav
+    - assets/audio/clear_1.wav
+    - assets/audio/clear_multi.wav
+    - assets/audio/world_morph.wav
+    - assets/audio/stage_win.wav
+    - assets/audio/gameover.wav
