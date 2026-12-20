@@ -618,8 +618,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         ),
         content: Text(
           stageWin
-              ? 'نقاطك: $_score
-جاهز للانتقال تلقائيًا لعالم "${nextWorld.nameAr}"؟'
+              ? 'نقاطك: $_score\nجاهز للانتقال تلقائيًا لعالم "${nextWorld.nameAr}"؟'
               : 'نقاطك: $_score | أعلى رقم: $_bestScore',
           textAlign: TextAlign.center,
           style: TextStyle(color: _world.textSub, height: 1.5),
