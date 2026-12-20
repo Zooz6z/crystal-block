@@ -15,12 +15,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 700))..forward();
-    Timer(const Duration(milliseconds: 1150), () {
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 650))..forward();
+    Timer(const Duration(milliseconds: 1100), () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 350),
+          transitionDuration: const Duration(milliseconds: 320),
           pageBuilder: (_, __, ___) => const HomeScreen(),
           transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
         ),
@@ -53,31 +53,36 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               children: [
                 Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _MiniCube(const Color(0xFFFFB300)),
-                    const SizedBox(width: 6),
-                    _MiniCube(const Color(0xFF2EE070)),
-                    const SizedBox(width: 6),
-                    _MiniCube(const Color(0xFFFF5252)),
+                  children: const [
+                    _MiniCube(Color(0xFFFFB300)),
+                    SizedBox(width: 7),
+                    _MiniCube(Color(0xFF2EE070)),
+                    SizedBox(width: 7),
+                    _MiniCube(Color(0xFFFF5252)),
+                    SizedBox(width: 7),
+                    _MiniCube(Color(0xFF36C8FF)),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 const Text(
-                  'ZEYAD STUDIO',
+                  'CUBE RUSH',
                   style: TextStyle(
-                    fontSize: 28,
+                    fontSize: 34,
                     fontWeight: FontWeight.w900,
-                    letterSpacing: 2.5,
+                    letterSpacing: 3.0,
                     color: Colors.white,
+                    shadows: [
+                      Shadow(color: Color(0x55081F5C), offset: Offset(0, 4), blurRadius: 6),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'BLOCK PUZZLE MASTER',
+                  'ZEYAD STUDIO',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 3.2,
+                    letterSpacing: 3.6,
                     color: Colors.white.withValues(alpha: 0.78),
                   ),
                 ),

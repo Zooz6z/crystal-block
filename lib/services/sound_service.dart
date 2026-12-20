@@ -14,7 +14,7 @@ class SoundService {
 
   Future<void> init() async {
     _muted = StorageService.instance.muted;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 8; i++) {
       final p = AudioPlayer();
       await p.setPlayerMode(PlayerMode.lowLatency);
       _pool.add(p);
@@ -27,7 +27,7 @@ class SoundService {
     if (!_muted) play('click.wav');
   }
 
-  void play(String file, {double vol = 0.9}) {
+  void play(String file, {double vol = 0.92}) {
     if (_muted || _pool.isEmpty) return;
     final p = _pool[_idx % _pool.length];
     _idx++;
@@ -40,4 +40,5 @@ class SoundService {
   void tapHaptic() => HapticFeedback.selectionClick();
   void dropHaptic() => HapticFeedback.lightImpact();
   void clearHaptic() => HapticFeedback.mediumImpact();
+  void megaHaptic() => HapticFeedback.heavyImpact();
 }

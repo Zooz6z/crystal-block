@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_strings.dart';
 import '../models/game_models.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
@@ -17,7 +18,7 @@ class _HomeScreenState extends State<HomeScreen> {
     SoundService.instance.tapHaptic();
     Navigator.of(context).push(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 260),
+        transitionDuration: const Duration(milliseconds: 240),
         pageBuilder: (_, __, ___) => GameScreen(
           mode: mode,
           initialLevel: StorageService.instance.adventureLevel,
@@ -29,8 +30,89 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  void _showHomeSettings() {
+    SoundService.instance.play('click.wav');
+    showDialog(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final s = AppStrings.instance;
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            title: Text(
+              s.t('settings'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w900),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: Icon(SoundService.instance.isMuted
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded),
+                  title: Text(SoundService.instance.isMuted ? s.t('sound_on') : s.t('sound_off')),
+                  onTap: () async {
+                    await SoundService.instance.toggleMute();
+                    setDlg(() {});
+                    if (mounted) setState(() {});
+                  },
+                ),
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.language_rounded, size: 20),
+                      const SizedBox(width: 6),
+                      Text(s.t('language'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: kSupportedLanguages.map((lang) {
+                    final selected = s.code == lang.code;
+                    return ChoiceChip(
+                      label: Text(
+                        lang.nativeName,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: selected ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: const Color(0xFF1A6BF0),
+                      onSelected: (_) async {
+                        SoundService.instance.play('click.wav');
+                        await s.setLanguage(lang.code);
+                        setDlg(() {});
+                        if (mounted) setState(() {});
+                      },
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+            actionsAlignment: MainAxisAlignment.center,
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.t('close'), style: const TextStyle(fontWeight: FontWeight.w900)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.instance;
     final best = StorageService.instance.bestScore;
     final level = StorageService.instance.adventureLevel;
 
@@ -48,88 +130,84 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
             child: Column(
               children: [
-                // Top Row: Best Score Crown + Sound Toggle
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFD426), size: 30),
-                        const SizedBox(width: 6),
-                        Text(
-                          '$best',
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFFFFE15D),
+                // Top Row: Best Score Crown + Settings/Language Gear
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFD426), size: 30),
+                          const SizedBox(width: 6),
+                          Text(
+                            '$best',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFFFE15D),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      onPressed: () async {
-                        await SoundService.instance.toggleMute();
-                        if (mounted) setState(() {});
-                      },
-                      icon: Icon(
-                        SoundService.instance.isMuted
-                            ? Icons.volume_off_rounded
-                            : Icons.settings_rounded,
-                        color: Colors.white,
-                        size: 30,
+                        ],
                       ),
-                    ),
-                  ],
+                      IconButton(
+                        onPressed: _showHomeSettings,
+                        icon: const Icon(Icons.settings_rounded, color: Colors.white, size: 30),
+                      ),
+                    ],
+                  ),
                 ),
 
                 const Spacer(flex: 2),
 
-                // Chunky 3D Colorful Arcade Title with Crown
-                Column(
-                  children: [
-                    const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD426), size: 46),
-                    const SizedBox(height: 2),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
-                        _LogoLetter('B', Color(0xFFFF9800)),
-                        _LogoLetter('L', Color(0xFF42E66B)),
-                        _LogoLetter('O', Color(0xFFFF4D5A)),
-                        _LogoLetter('C', Color(0xFF36C8FF)),
-                        _LogoLetter('K', Color(0xFFA86BFF)),
-                      ],
-                    ),
-                    const Text(
-                      'BLAST',
-                      style: TextStyle(
-                        fontSize: 40,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 3,
-                        color: Color(0xFF5CE1FF),
-                        height: 0.95,
-                        shadows: [
-                          Shadow(color: Color(0x660B2878), offset: Offset(0, 5), blurRadius: 6),
+                // Chunky 3D Colorful Original Brand Title: CUBE RUSH!
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Column(
+                    children: [
+                      const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD426), size: 48),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          _LogoLetter('C', Color(0xFFFF9800)),
+                          _LogoLetter('U', Color(0xFF42E66B)),
+                          _LogoLetter('B', Color(0xFFFF4D5A)),
+                          _LogoLetter('E', Color(0xFF36C8FF)),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'ADVENTURE MASTER',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 2.8,
-                        color: const Color(0xFF0A2A66).withValues(alpha: 0.85),
+                      const Text(
+                        'RUSH!',
+                        style: TextStyle(
+                          fontSize: 44,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 4,
+                          color: Color(0xFFFFE45C),
+                          height: 0.95,
+                          shadows: [
+                            Shadow(color: Color(0x770B2878), offset: Offset(0, 5), blurRadius: 6),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Text(
+                        s.t('subtitle'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: s.isRtl ? 0.5 : 2.6,
+                          color: Colors.white.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
 
                 const Spacer(flex: 3),
 
-                // Chunky 3D Glossy Arcade Buttons (Exact video look!)
+                // Chunky 3D Glossy Arcade Buttons
                 _Arcade3DButton(
-                  label: 'مغامرة · مرحلة $level',
+                  label: s.t('adventure_btn', {'lv': '$level'}),
                   icon: Icons.location_on_rounded,
                   topColor: const Color(0xFFFFB929),
                   lipColor: const Color(0xFFCC7B00),
@@ -137,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(height: 16),
                 _Arcade3DButton(
-                  label: 'الوضع الكلاسيكي',
+                  label: s.t('classic_btn'),
                   icon: Icons.all_inclusive_rounded,
                   topColor: const Color(0xFF1BD193),
                   lipColor: const Color(0xFF0E9666),
@@ -162,11 +240,11 @@ class _LogoLetter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 3),
       child: Text(
         char,
         style: TextStyle(
-          fontSize: 54,
+          fontSize: 58,
           fontWeight: FontWeight.w900,
           color: color,
           height: 1.0,
@@ -240,7 +318,7 @@ class _Arcade3DButtonState extends State<_Arcade3DButton> {
             Text(
               widget.label,
               style: const TextStyle(
-                fontSize: 22,
+                fontSize: 21,
                 fontWeight: FontWeight.w900,
                 color: Colors.white,
                 shadows: [Shadow(color: Color(0x33000000), offset: Offset(0, 2), blurRadius: 2)],

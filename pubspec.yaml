@@ -1,7 +1,7 @@
 name: crystal_block
-description: Block Blast style fast 8x8 Arcade Puzzle APK with 3D Beveled Blocks, Auto-Changing Themes, and AdMob.
+description: Cube Rush - Fast 8x8 Arcade Block Puzzle APK with Multi-Language Support, Smooth Drag Offset, Juicy Combos, and AdMob.
 publish_to: 'none'
-version: 2.0.0+2
+version: 3.0.0+3
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -22,11 +22,13 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/audio/pop.wav
-    - assets/audio/thock.wav
+    - assets/audio/pickup.wav
+    - assets/audio/place.wav
+    - assets/audio/return.wav
     - assets/audio/click.wav
     - assets/audio/sweep.wav
     - assets/audio/clear_1.wav
-    - assets/audio/clear_multi.wav
+    - assets/audio/clear_2.wav
+    - assets/audio/clear_mega.wav
     - assets/audio/win.wav
     - assets/audio/gameover.wav

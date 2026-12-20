@@ -35,7 +35,12 @@ class BlockPiece {
 class CellData {
   final BlockColor color;
   final bool hasGem;
-  const CellData({required this.color, this.hasGem = false});
+  final double placedAtMs;
+  const CellData({
+    required this.color,
+    this.hasGem = false,
+    this.placedAtMs = -1000.0,
+  });
 }
 
 class ClearFlashFx {
@@ -70,15 +75,24 @@ class SparkParticle {
 
 class CalloutPopup {
   double x, y, life;
+  final double decay;
+  final double riseSpeed;
   final String text;
   final Color color;
+  final Color strokeColor;
   final double size;
+  final double startMs;
+
   CalloutPopup({
     required this.x,
     required this.y,
     required this.text,
     required this.color,
     required this.size,
+    required this.startMs,
+    this.strokeColor = Colors.white,
+    this.decay = 0.015,
+    this.riseSpeed = 0.85,
   }) : life = 1.0;
 }
 
@@ -103,7 +117,7 @@ const List<ShapeSpec> kBlockShapes = [
   ShapeSpec(7,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]]),
   ShapeSpec(7,  [[0,0],[0,1],[1,0],[1,1],[2,0],[2,1]]),
   ShapeSpec(5,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2],[2,0],[2,1],[2,2]]),
-  // Diagonals (Just like real Block Blast!)
+  // Diagonals
   ShapeSpec(7,  [[0,0],[1,1]]),
   ShapeSpec(7,  [[0,1],[1,0]]),
   ShapeSpec(6,  [[0,0],[1,1],[2,2]]),

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import '../l10n/app_strings.dart';
 import '../models/game_models.dart';
 import '../models/themes.dart';
 import '../services/ad_service.dart';
@@ -25,6 +26,9 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateMixin {
   static const int _n = 8;
+  // Clear breathing room between user's finger and bottom edge of dragged piece!
+  static const double _fingerClearancePx = 96.0;
+
   final Random _rng = Random();
   final GlobalKey _boardKey = GlobalKey();
   late Ticker _ticker;
@@ -34,7 +38,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   int _themeIdx = 0;
   int _classicWave = 1;
   int _score = 0;
+  double _displayScore = 0;
   int _bestScore = 0;
+  bool _beatBestThisRound = false;
   int _combo = 0;
   int _noClearStreak = 0;
   int _gemsTarget = 8;
@@ -49,8 +55,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   late List<List<CellData?>> _grid;
   List<BlockPiece?> _tray = [null, null, null];
 
+  // Silky-smooth interpolated drag state
   int? _dragSlot;
-  Offset? _dragPos;
+  Offset? _targetDragPos;
+  Offset? _visualDragPos;
+  double _dragStartMs = 0;
   int? _hoverR;
   int? _hoverC;
   bool _hoverValid = false;
@@ -83,9 +92,55 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       bool dirty = false;
 
       if (_introProgress < 1.0) {
-        _introProgress = ((_nowMs - _introStartMs) / 520.0).clamp(0.0, 1.0);
+        _introProgress = ((_nowMs - _introStartMs) / 500.0).clamp(0.0, 1.0);
         dirty = true;
       }
+
+      // Smooth rolling score animation
+      if ((_score - _displayScore).abs() > 0.4) {
+        _displayScore += (_score - _displayScore) * 0.22;
+        if ((_score - _displayScore).abs() <= 0.6) {
+          _displayScore = _score.toDouble();
+        }
+        dirty = true;
+      }
+
+      // Silky 120Hz spring-interpolated drag tracking + subtle magnetic pull toward snapped cell
+      if (_dragSlot != null && _targetDragPos != null && _visualDragPos != null) {
+        Offset goal = _targetDragPos!;
+        final piece = _tray[_dragSlot!];
+        if (piece != null && _hoverValid && _hoverR != null && _hoverC != null) {
+          final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
+          if (box != null) {
+            final cell = box.size.width / _n;
+            final th = piece.rows * cell;
+            final lift = th * 0.5 + _fingerClearancePx;
+            final snapCenterLocal = Offset(
+              (_hoverC! + piece.cols / 2.0) * cell,
+              (_hoverR! + piece.rows / 2.0) * cell,
+            );
+            final snapFingerGlobal = box.localToGlobal(snapCenterLocal) + Offset(0, lift);
+            // Gentle 26% magnetic blend so placement feels silky & effortless
+            goal = Offset.lerp(goal, snapFingerGlobal, 0.26)!;
+          }
+        }
+        final next = Offset.lerp(_visualDragPos!, goal, 0.48)!;
+        if ((next - _visualDragPos!).distanceSquared > 0.04 || (_nowMs - _dragStartMs) < 160) {
+          _visualDragPos = next;
+          dirty = true;
+        }
+      }
+
+      // Animate placed cell landing pops
+      for (int r = 0; r < _n; r++) {
+        for (int c = 0; c < _n; c++) {
+          final d = _grid[r][c];
+          if (d != null && (_nowMs - d.placedAtMs) < 180) {
+            dirty = true;
+          }
+        }
+      }
+
       if (_flashes.isNotEmpty || _particles.isNotEmpty || _popups.isNotEmpty) {
         _flashes.removeWhere((f) => _nowMs >= f.startMs + f.durMs);
         for (final p in _particles) {
@@ -96,12 +151,13 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         }
         _particles.removeWhere((p) => p.life <= 0);
         for (final pop in _popups) {
-          pop.y -= 1.1;
-          pop.life -= 0.022;
+          pop.y -= pop.riseSpeed;
+          pop.life -= pop.decay;
         }
         _popups.removeWhere((pop) => pop.life <= 0);
         dirty = true;
       }
+
       if (dirty && mounted) setState(() {});
     })..start();
   }
@@ -116,6 +172,8 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   void _setupRound() {
     _grid = List.generate(_n, (_) => List<CellData?>.filled(_n, null));
     _score = 0;
+    _displayScore = 0;
+    _beatBestThisRound = _bestScore == 0;
     _combo = 0;
     _noClearStreak = 0;
     _reviveUsed = false;
@@ -231,7 +289,8 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
     final tw = piece.cols * cell;
     final th = piece.rows * cell;
-    final lift = max(68.0, th * 0.62 + 32.0);
+    // Exact same finger clearance used by the floating piece!
+    final lift = th * 0.5 + _fingerClearancePx;
 
     final exactC = (local.dx - tw / 2) / cell;
     final exactR = (local.dy - th / 2 - lift) / cell;
@@ -240,8 +299,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     int bestC = exactC.round();
     bool valid = _canPlace(piece, bestR, bestC);
 
+    // Forgiving smart magnetic snap radius (0.85 cells)
     if (!valid) {
-      double bestDist = 0.70;
+      double bestDist = 0.85;
       for (int dr = -1; dr <= 1; dr++) {
         for (int dc = -1; dc <= 1; dc++) {
           final nr = bestR + dr;
@@ -296,15 +356,28 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     final piece = _tray[slot];
     if (piece == null || !_canPlace(piece, sr, sc)) return;
 
+    final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
+    final boardW = box?.size.width ?? 320.0;
+    final cell = boardW / _n;
+
     for (int i = 0; i < piece.cells.length; i++) {
       final r = sr + piece.cells[i][0];
       final c = sc + piece.cells[i][1];
-      _grid[r][c] = CellData(color: piece.color, hasGem: piece.gemIndex == i);
+      _grid[r][c] = CellData(
+        color: piece.color,
+        hasGem: piece.gemIndex == i,
+        placedAtMs: _nowMs,
+      );
     }
     _tray[slot] = null;
 
-    int gained = piece.cells.length;
-    SoundService.instance.play('thock.wav');
+    // Generous placement score + crisp floating +points at drop spot
+    final placePts = piece.cells.length * 2;
+    int gained = placePts;
+    final dropCx = (sc + piece.cols / 2.0) * cell;
+    final dropCy = (sr + piece.rows / 2.0) * cell;
+
+    SoundService.instance.play('place.wav');
     SoundService.instance.dropHaptic();
 
     final fullRows = <int>[];
@@ -330,58 +403,130 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     if (totalLines > 0) {
       _combo++;
       _noClearStreak = 0;
-      final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
-      final boardW = box?.size.width ?? 320.0;
-      final cell = boardW / _n;
 
       for (final r in fullRows) {
-        _flashes.add(ClearFlashFx(isRow: true, index: r, color: piece.color.base, startMs: _nowMs, durMs: 260));
+        _flashes.add(ClearFlashFx(isRow: true, index: r, color: piece.color.base, startMs: _nowMs, durMs: 280));
         for (int c = 0; c < _n; c++) {
           if (_grid[r][c]?.hasGem == true) gemsHit++;
-          _spawnSparks(c * cell + cell / 2, r * cell + cell / 2, piece.color.top);
+          _spawnSparks(c * cell + cell / 2, r * cell + cell / 2, piece.color.top, count: 6);
           _grid[r][c] = null;
         }
       }
       for (final c in fullCols) {
-        _flashes.add(ClearFlashFx(isRow: false, index: c, color: piece.color.base, startMs: _nowMs, durMs: 260));
+        _flashes.add(ClearFlashFx(isRow: false, index: c, color: piece.color.base, startMs: _nowMs, durMs: 280));
         for (int r = 0; r < _n; r++) {
           if (_grid[r][c]?.hasGem == true) gemsHit++;
-          _spawnSparks(c * cell + cell / 2, r * cell + cell / 2, piece.color.top);
+          _spawnSparks(c * cell + cell / 2, r * cell + cell / 2, piece.color.top, count: 6);
           _grid[r][c] = null;
         }
       }
 
-      final bonus = totalLines * 30 * totalLines + (_combo > 1 ? _combo * 25 : 0);
-      gained += bonus;
+      // Generous juicy bonus scaling!
+      final lineBonus = totalLines == 1
+          ? 60
+          : (totalLines == 2 ? 180 : (totalLines == 3 ? 360 : 600));
+      final comboBonus = _combo >= 2 ? _combo * 50 : 0;
+      int clearBonus = lineBonus + comboBonus;
 
       boardEmpty = _grid.every((row) => row.every((e) => e == null));
-      if (boardEmpty) gained += 300;
+      if (boardEmpty) clearBonus += 1000;
 
-      SoundService.instance.play(totalLines >= 2 || _combo >= 2 ? 'clear_multi.wav' : 'clear_1.wav');
-      SoundService.instance.clearHaptic();
+      gained += clearBonus;
 
-      final word = totalLines >= 3
-          ? 'Unbelievable!'
-          : (totalLines == 2 || _combo >= 3)
-              ? 'Amazing!'
-              : (_combo == 2 ? 'Great!' : 'Good!');
+      if (boardEmpty || totalLines >= 3 || _combo >= 4) {
+        SoundService.instance.play('clear_mega.wav');
+        SoundService.instance.megaHaptic();
+      } else if (totalLines == 2 || _combo >= 2) {
+        SoundService.instance.play('clear_2.wav');
+        SoundService.instance.clearHaptic();
+      } else {
+        SoundService.instance.play('clear_1.wav');
+        SoundService.instance.clearHaptic();
+      }
+
+      // Big colorful arcade praise word!
+      String praiseWord;
+      Color praiseColor;
+      double praiseSize;
+      if (boardEmpty) {
+        praiseWord = AppStrings.instance.t('perfect_clear');
+        praiseColor = const Color(0xFFFFB300);
+        praiseSize = 36;
+      } else if (totalLines >= 4 || _combo >= 5) {
+        praiseWord = 'UNBELIEVABLE!';
+        praiseColor = const Color(0xFFE91E63);
+        praiseSize = 36;
+      } else if (totalLines == 3 || _combo >= 3) {
+        praiseWord = 'AMAZING!';
+        praiseColor = const Color(0xFF9C27B0);
+        praiseSize = 35;
+      } else if (totalLines == 2 || _combo == 2) {
+        praiseWord = 'GREAT!';
+        praiseColor = const Color(0xFFFF7010);
+        praiseSize = 34;
+      } else {
+        praiseWord = 'GOOD!';
+        praiseColor = const Color(0xFF00B894);
+        praiseSize = 32;
+      }
+
+      // Center popup around cleared area
+      final popX = boardW * 0.50;
+      final popY = dropCy.clamp(boardW * 0.28, boardW * 0.68);
+
       _popups.add(CalloutPopup(
-        x: boardW * 0.45,
-        y: boardW * 0.50,
-        text: word,
-        color: _theme.iconColor,
-        size: 32,
+        x: popX,
+        y: popY - 12,
+        text: praiseWord,
+        color: praiseColor,
+        strokeColor: Colors.white,
+        size: praiseSize,
+        startMs: _nowMs,
+        decay: 0.014,
+        riseSpeed: 0.72,
       ));
+
       _popups.add(CalloutPopup(
-        x: boardW * 0.72,
-        y: boardW * 0.44,
-        text: '+$bonus',
-        color: const Color(0xFFFF8A3D),
-        size: 26,
+        x: popX,
+        y: popY + 26,
+        text: '+$clearBonus',
+        color: const Color(0xFFFF8F00),
+        strokeColor: Colors.white,
+        size: 30,
+        startMs: _nowMs + 40,
+        decay: 0.015,
+        riseSpeed: 0.90,
       ));
+
+      if (_combo >= 2) {
+        _popups.add(CalloutPopup(
+          x: popX,
+          y: popY - 48,
+          text: AppStrings.instance.t('combo', {'n': '$_combo'}),
+          color: const Color(0xFF1A6BF0),
+          strokeColor: Colors.white,
+          size: 24,
+          startMs: _nowMs + 20,
+          decay: 0.015,
+          riseSpeed: 0.80,
+        ));
+      }
     } else {
+      // Show subtle crisp placement points right where the piece landed
+      _popups.add(CalloutPopup(
+        x: dropCx,
+        y: dropCy,
+        text: '+$placePts',
+        color: _theme.scoreColor,
+        strokeColor: Colors.white,
+        size: 20,
+        startMs: _nowMs,
+        decay: 0.028,
+        riseSpeed: 1.0,
+      ));
       _noClearStreak++;
-      if (_noClearStreak >= 3) _combo = 0;
+      // Forgiving 4-move combo window so combos stay alive longer!
+      if (_noClearStreak >= 4) _combo = 0;
     }
 
     if (gemsHit > 0 && widget.mode == GameMode.adventure) {
@@ -390,17 +535,31 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
     _score += gained;
     if (_score > _bestScore) {
+      final wasBelow = !_beatBestThisRound;
       _bestScore = _score;
+      _beatBestThisRound = true;
       StorageService.instance.setBestScore(_bestScore);
+      if (wasBelow) {
+        _popups.add(CalloutPopup(
+          x: boardW * 0.5,
+          y: boardW * 0.18,
+          text: AppStrings.instance.t('new_best'),
+          color: const Color(0xFFFFB300),
+          strokeColor: Colors.white,
+          size: 26,
+          startMs: _nowMs,
+          decay: 0.013,
+          riseSpeed: 0.55,
+        ));
+      }
     }
 
-    // Classic auto-changes theme smoothly every 450 points or full board clear!
+    // Classic auto-changes theme smoothly every 600 points or full board clear
     if (widget.mode == GameMode.classic) {
-      final wave = (_score ~/ 450) + 1;
+      final wave = (_score ~/ 600) + 1;
       if (wave > _classicWave || boardEmpty) {
         _classicWave = max(_classicWave + 1, wave);
         _themeIdx = (_themeIdx + 1) % kBoardThemes.length;
-        // Recolor existing blocks softly when entering a monochrome theme
         final newCol = _theme.blockColors.first;
         for (int r = 0; r < _n; r++) {
           for (int c = 0; c < _n; c++) {
@@ -422,7 +581,6 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       _refillTray();
     }
 
-    // Adventure stage win -> auto-advance to next stage & new theme!
     if (widget.mode == GameMode.adventure && _gemsGot >= _gemsTarget) {
       _stageWon = true;
       StorageService.instance.setAdventureLevel(_level + 1);
@@ -439,7 +597,6 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       return;
     }
 
-    // Game Over check
     final left = _tray.whereType<BlockPiece>().toList();
     if (left.isNotEmpty && !left.any(_fitsAnywhere)) {
       _gameOver = true;
@@ -450,18 +607,25 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     }
   }
 
-  void _spawnSparks(double x, double y, Color col) {
-    for (int i = 0; i < 4; i++) {
+  void _spawnSparks(double x, double y, Color col, {int count = 5}) {
+    const confetti = [
+      Color(0xFFFFD426),
+      Color(0xFFFF5252),
+      Color(0xFF36C8FF),
+      Color(0xFF42E66B),
+      Colors.white,
+    ];
+    for (int i = 0; i < count; i++) {
       final a = _rng.nextDouble() * pi * 2;
-      final sp = 1.5 + _rng.nextDouble() * 3.8;
+      final sp = 1.6 + _rng.nextDouble() * 4.4;
       _particles.add(SparkParticle(
         x: x,
         y: y,
         vx: cos(a) * sp,
-        vy: sin(a) * sp - 1.2,
-        size: 5 + _rng.nextDouble() * 5,
-        color: i.isEven ? col : Colors.white,
-        decay: 0.032 + _rng.nextDouble() * 0.02,
+        vy: sin(a) * sp - 1.5,
+        size: 5 + _rng.nextDouble() * 6,
+        color: i == 0 ? col : confetti[_rng.nextInt(confetti.length)],
+        decay: 0.028 + _rng.nextDouble() * 0.02,
       ));
     }
   }
@@ -470,65 +634,119 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     SoundService.instance.play('click.wav');
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: const Text('الإعدادات', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(SoundService.instance.isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
-              title: Text(SoundService.instance.isMuted ? 'تشغيل الصوت' : 'كتم الصوت'),
-              onTap: () async {
-                await SoundService.instance.toggleMute();
-                if (mounted) {
-                  Navigator.pop(context);
-                  setState(() {});
-                }
-              },
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final s = AppStrings.instance;
+          return AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            title: Text(
+              s.t('settings'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w900),
             ),
-            ListTile(
-              leading: const Icon(Icons.palette_rounded),
-              title: const Text('تغيير لون التصميم الآن'),
-              onTap: () {
-                Navigator.pop(context);
-                setState(() {
-                  _themeIdx = (_themeIdx + 1) % kBoardThemes.length;
-                });
-                SoundService.instance.play('click.wav');
-              },
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: Icon(SoundService.instance.isMuted
+                        ? Icons.volume_off_rounded
+                        : Icons.volume_up_rounded),
+                    title: Text(SoundService.instance.isMuted ? s.t('sound_on') : s.t('sound_off')),
+                    onTap: () async {
+                      await SoundService.instance.toggleMute();
+                      setDlg(() {});
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.palette_rounded),
+                    title: Text(s.t('change_theme')),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() {
+                        _themeIdx = (_themeIdx + 1) % kBoardThemes.length;
+                      });
+                      SoundService.instance.play('click.wav');
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.refresh_rounded),
+                    title: Text(s.t('restart')),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _setupRound());
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.home_rounded),
+                    title: Text(s.t('home')),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      Navigator.pop(context);
+                    },
+                  ),
+                  const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.language_rounded, size: 18),
+                        const SizedBox(width: 6),
+                        Text(s.t('language'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: kSupportedLanguages.map((lang) {
+                      final selected = s.code == lang.code;
+                      return ChoiceChip(
+                        label: Text(
+                          lang.nativeName,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: selected ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                        selected: selected,
+                        selectedColor: const Color(0xFF1A6BF0),
+                        onSelected: (_) async {
+                          SoundService.instance.play('click.wav');
+                          await s.setLanguage(lang.code);
+                          setDlg(() {});
+                          if (mounted) setState(() {});
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
             ),
-            ListTile(
-              leading: const Icon(Icons.refresh_rounded),
-              title: const Text('إعادة اللعب'),
-              onTap: () {
-                Navigator.pop(context);
-                setState(() => _setupRound());
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.home_rounded),
-              title: const Text('القائمة الرئيسية'),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.pop(context);
-              },
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
   void _showGameOverSheet() {
+    final s = AppStrings.instance;
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        title: const Text('انتهت الجولة!', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 24)),
+        title: Text(
+          s.t('game_over'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 24),
+        ),
         content: Text(
-          'النقاط: $_score\nأعلى رقم: $_bestScore',
+          '${s.t('score_label')}: $_score\n${s.t('best_label')}: $_bestScore',
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.6),
         ),
@@ -555,7 +773,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                 });
               },
               icon: const Icon(Icons.play_arrow_rounded),
-              label: const Text('إحياء مجاني'),
+              label: Text(s.t('revive_btn')),
             ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF17C98A), foregroundColor: Colors.white),
@@ -563,7 +781,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
               Navigator.pop(context);
               setState(() => _setupRound());
             },
-            child: const Text('جولة جديدة'),
+            child: Text(s.t('new_round')),
           ),
         ],
       ),
@@ -572,9 +790,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
+    final s = AppStrings.instance;
+
     return Scaffold(
       body: AnimatedContainer(
-        duration: const Duration(milliseconds: 550),
+        duration: const Duration(milliseconds: 520),
         curve: Curves.easeOut,
         color: _theme.bgColor,
         child: SafeArea(
@@ -582,62 +802,94 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             children: [
               Column(
                 children: [
-                  // Ultra-Clean Minimal Header (Crown + BestScore | Settings Gear)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFC107), size: 30),
-                            const SizedBox(width: 6),
-                            Text(
-                              '$_bestScore',
-                              style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFFE6A100),
+                  // Minimal Header (Crown + Best | Adventure Pill | Settings Gear)
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFC107), size: 30),
+                              const SizedBox(width: 6),
+                              Text(
+                                '$_bestScore',
+                                style: const TextStyle(
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFFE6A100),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (widget.mode == GameMode.adventure)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _theme.boardBg,
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(color: _theme.boardBorder, width: 1.5),
+                              ),
+                              child: Text(
+                                '${s.t('stage_badge', {'lv': '$_level'})}  ◆ $_gemsGot/$_gemsTarget',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _theme.scoreColor),
                               ),
                             ),
-                          ],
-                        ),
-                        if (widget.mode == GameMode.adventure)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: _theme.boardBg,
-                              borderRadius: BorderRadius.circular(99),
-                              border: Border.all(color: _theme.boardBorder, width: 1.5),
-                            ),
-                            child: Text(
-                              'مرحلة $_level  ◆ $_gemsGot/$_gemsTarget',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _theme.scoreColor),
-                            ),
+                          IconButton(
+                            onPressed: _showSettingsDialog,
+                            icon: Icon(Icons.settings_rounded, color: _theme.iconColor, size: 30),
                           ),
-                        IconButton(
-                          onPressed: _showSettingsDialog,
-                          icon: Icon(Icons.settings_rounded, color: _theme.iconColor, size: 30),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
 
-                  // Huge Centered Score (Exact Block Blast Look!)
+                  // Huge Centered Rolling Score + Live Combo Streak Badge
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: AnimatedScale(
-                      scale: _combo >= 2 ? 1.12 : 1.0,
-                      duration: const Duration(milliseconds: 180),
-                      child: Text(
-                        '$_score',
-                        style: TextStyle(
-                          fontSize: 48,
-                          fontWeight: FontWeight.w900,
-                          color: _theme.scoreColor,
-                          height: 1.05,
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Column(
+                      children: [
+                        AnimatedScale(
+                          scale: _combo >= 2 ? 1.12 : 1.0,
+                          duration: const Duration(milliseconds: 160),
+                          child: Text(
+                            '${_displayScore.round()}',
+                            style: TextStyle(
+                              fontSize: 48,
+                              fontWeight: FontWeight.w900,
+                              color: _theme.scoreColor,
+                              height: 1.0,
+                            ),
+                          ),
                         ),
-                      ),
+                        SizedBox(
+                          height: 24,
+                          child: AnimatedOpacity(
+                            opacity: _combo >= 2 ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 200),
+                            child: Container(
+                              margin: const EdgeInsets.only(top: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFFFF8F00), Color(0xFFFF3D57)],
+                                ),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                '🔥 ${s.t('combo', {'n': '$_combo'})}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
 
@@ -645,7 +897,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                   Expanded(
                     child: Center(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                         child: AspectRatio(
                           aspectRatio: 1.0,
                           child: Container(
@@ -683,9 +935,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     ),
                   ),
 
-                  // Clean Open 3-Piece Tray (No heavy box!)
+                  // Open 3-Piece Tray
                   SizedBox(
-                    height: 124,
+                    height: 120,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                       child: Row(
@@ -698,29 +950,32 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                               behavior: HitTestBehavior.opaque,
                               onPointerDown: (ev) {
                                 if (piece == null || _gameOver || _stageWon || _introProgress < 1.0) return;
-                                SoundService.instance.play('pop.wav');
+                                SoundService.instance.play('pickup.wav');
                                 SoundService.instance.tapHaptic();
                                 setState(() {
                                   _dragSlot = idx;
-                                  _dragPos = ev.position;
+                                  _dragStartMs = _nowMs;
+                                  _targetDragPos = ev.position;
+                                  _visualDragPos = ev.position;
                                   _updateHover(ev.position, piece);
                                 });
                               },
                               onPointerMove: (ev) {
                                 if (_dragSlot != idx || piece == null) return;
-                                setState(() {
-                                  _dragPos = ev.position;
-                                  _updateHover(ev.position, piece);
-                                });
+                                _targetDragPos = ev.position;
+                                _updateHover(ev.position, piece);
                               },
                               onPointerUp: (_) {
                                 if (_dragSlot != idx) return;
                                 setState(() {
                                   if (_hoverValid && _hoverR != null && _hoverC != null) {
                                     _placeAt(idx, _hoverR!, _hoverC!);
+                                  } else {
+                                    SoundService.instance.play('return.wav', vol: 0.65);
                                   }
                                   _dragSlot = null;
-                                  _dragPos = null;
+                                  _targetDragPos = null;
+                                  _visualDragPos = null;
                                   _hoverValid = false;
                                   _previewRows = {};
                                   _previewCols = {};
@@ -730,8 +985,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                                 if (_dragSlot != idx) return;
                                 setState(() {
                                   _dragSlot = null;
-                                  _dragPos = null;
+                                  _targetDragPos = null;
+                                  _visualDragPos = null;
                                   _hoverValid = false;
+                                  _previewRows = {};
+                                  _previewCols = {};
                                 });
                               },
                               child: Opacity(
@@ -750,7 +1008,6 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     ),
                   ),
 
-                  // Clean AdMob Banner at bottom
                   if (_bannerReady && _banner != null)
                     SizedBox(
                       width: _banner!.size.width.toDouble(),
@@ -758,12 +1015,12 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                       child: AdWidget(ad: _banner!),
                     )
                   else
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                 ],
               ),
 
-              // Floating Dragged Piece (Full 1:1 Board Scale!)
-              if (_dragSlot != null && _dragPos != null && _tray[_dragSlot!] != null)
+              // Floating Dragged Piece with generous 96px finger clearance + smooth pickup scale!
+              if (_dragSlot != null && _visualDragPos != null && _tray[_dragSlot!] != null)
                 Builder(
                   builder: (_) {
                     final piece = _tray[_dragSlot!]!;
@@ -771,16 +1028,22 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     final cell = (box?.size.width ?? 320.0) / _n;
                     final w = piece.cols * cell + 8;
                     final h = piece.rows * cell + 8;
-                    final lift = max(68.0, h * 0.62 + 32.0);
+                    final lift = (piece.rows * cell) * 0.5 + _fingerClearancePx;
+                    final age = (_nowMs - _dragStartMs).clamp(0.0, 120.0);
+                    final scale = Curves.easeOutBack.transform(age / 120.0) * 0.42 + 0.58;
+
                     return Positioned(
-                      left: _dragPos!.dx - w / 2,
-                      top: _dragPos!.dy - h / 2 - lift,
+                      left: _visualDragPos!.dx - w / 2,
+                      top: _visualDragPos!.dy - h / 2 - lift,
                       child: IgnorePointer(
-                        child: SizedBox(
-                          width: w,
-                          height: h,
-                          child: CustomPaint(
-                            painter: TrayPiecePainter(piece: piece, maxTile: cell),
+                        child: Transform.scale(
+                          scale: scale,
+                          child: SizedBox(
+                            width: w,
+                            height: h,
+                            child: CustomPaint(
+                              painter: TrayPiecePainter(piece: piece, maxTile: cell),
+                            ),
                           ),
                         ),
                       ),

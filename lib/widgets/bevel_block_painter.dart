@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/game_models.dart';
 import '../models/themes.dart';
 
-/// Draws an authentic crisp 4-sided 3D pyramid-beveled arcade block (flush, zero muddy glow).
+/// Draws an authentic crisp 4-sided 3D pyramid-beveled arcade block.
 void drawBevelBlock(
   Canvas canvas,
   Rect rect,
@@ -13,17 +13,16 @@ void drawBevelBlock(
   bool hasGem = false,
 }) {
   if (alpha <= 0.01) return;
-  final b = rect.width * 0.16; // Bevel thickness
+  final b = rect.width * 0.16;
   final l = rect.left;
   final t = rect.top;
   final r = rect.right;
   final bot = rect.bottom;
 
   Color col(Color src) => highlight
-      ? Color.lerp(src, Colors.white, 0.32)!.withValues(alpha: alpha)
+      ? Color.lerp(src, Colors.white, 0.34)!.withValues(alpha: alpha)
       : src.withValues(alpha: alpha);
 
-  // Top bevel trapezoid
   final topPath = Path()
     ..moveTo(l, t)
     ..lineTo(r, t)
@@ -32,7 +31,6 @@ void drawBevelBlock(
     ..close();
   canvas.drawPath(topPath, Paint()..color = col(c.top));
 
-  // Left bevel trapezoid
   final leftPath = Path()
     ..moveTo(l, t)
     ..lineTo(l + b, t + b)
@@ -41,7 +39,6 @@ void drawBevelBlock(
     ..close();
   canvas.drawPath(leftPath, Paint()..color = col(c.left));
 
-  // Right bevel trapezoid
   final rightPath = Path()
     ..moveTo(r, t)
     ..lineTo(r, bot)
@@ -50,7 +47,6 @@ void drawBevelBlock(
     ..close();
   canvas.drawPath(rightPath, Paint()..color = col(c.right));
 
-  // Bottom bevel trapezoid
   final botPath = Path()
     ..moveTo(l, bot)
     ..lineTo(l + b, bot - b)
@@ -59,11 +55,9 @@ void drawBevelBlock(
     ..close();
   canvas.drawPath(botPath, Paint()..color = col(c.bottom));
 
-  // Crisp inner flat face
   final innerRect = Rect.fromLTRB(l + b, t + b, r - b, bot - b);
   canvas.drawRect(innerRect, Paint()..color = col(c.inner));
 
-  // Subtle crisp outer hairline so adjacent blocks remain sharply defined
   canvas.drawRect(
     rect.deflate(0.35),
     Paint()
@@ -72,7 +66,6 @@ void drawBevelBlock(
       ..color = Colors.black.withValues(alpha: 0.14 * alpha),
   );
 
-  // Collectible Star/Diamond Gem in Adventure Mode
   if (hasGem) {
     final cx = rect.center.dx;
     final cy = rect.center.dy;
@@ -104,7 +97,7 @@ class ArcadeBoardPainter extends CustomPainter {
   final List<ClearFlashFx> flashes;
   final List<SparkParticle> particles;
   final List<CalloutPopup> popups;
-  final double introProgress; // 0..1 curtain sweep on start
+  final double introProgress;
   final double nowMs;
 
   ArcadeBoardPainter({
@@ -127,10 +120,8 @@ class ArcadeBoardPainter extends CustomPainter {
     const n = 8;
     final cell = size.width / n;
 
-    // Clean board background
     canvas.drawRect(Offset.zero & size, Paint()..color = theme.boardBg);
 
-    // Thin crisp gridlines (exact Block Blast style)
     final linePaint = Paint()
       ..color = theme.gridLine
       ..strokeWidth = 1.0;
@@ -140,7 +131,6 @@ class ArcadeBoardPainter extends CustomPainter {
       canvas.drawLine(Offset(0, pos), Offset(size.width, pos), linePaint);
     }
 
-    // Intro curtain sweep animation (matches 0:35 in video!)
     if (introProgress < 1.0) {
       final clearRowLimit = (introProgress * 10.0) - 1.0;
       final demoCol = theme.blockColors.first;
@@ -155,20 +145,35 @@ class ArcadeBoardPainter extends CustomPainter {
       return;
     }
 
-    // Committed blocks (flush 0-gap!)
+    // Committed blocks with silky elastic landing pop!
     for (int r = 0; r < n; r++) {
       for (int c = 0; c < n; c++) {
         final d = grid[r][c];
         if (d == null) continue;
-        final rect = Rect.fromLTWH(c * cell, r * cell, cell, cell);
+        final baseRect = Rect.fromLTWH(c * cell, r * cell, cell, cell);
+        final age = nowMs - d.placedAtMs;
+        Rect drawRect = baseRect;
+        if (age >= 0 && age < 170) {
+          final t = age / 170.0;
+          // Smooth bounce: 0.84 -> 1.05 -> 1.0
+          final sc = t < 0.5
+              ? 0.84 + (t / 0.5) * 0.21
+              : 1.05 - ((t - 0.5) / 0.5) * 0.05;
+          drawRect = Rect.fromCenter(
+            center: baseRect.center,
+            width: cell * sc,
+            height: cell * sc,
+          );
+        }
         final willClear = previewRows.contains(r) || previewCols.contains(c);
-        drawBevelBlock(canvas, rect, d.color, highlight: willClear, hasGem: d.hasGem);
+        drawBevelBlock(canvas, drawRect, d.color, highlight: willClear, hasGem: d.hasGem);
       }
     }
 
-    // Ghost placement preview
+    // Crisp magnetic ghost placement preview + glowing clear-line highlight
     if (ghostPiece != null) {
       final willClear = previewRows.isNotEmpty || previewCols.isNotEmpty;
+      final pulse = 0.44 + 0.08 * sin(nowMs * 0.012);
       for (int i = 0; i < ghostPiece!.cells.length; i++) {
         final dr = ghostPiece!.cells[i][0];
         final dc = ghostPiece!.cells[i][1];
@@ -177,27 +182,34 @@ class ArcadeBoardPainter extends CustomPainter {
           canvas,
           rect,
           ghostPiece!.color,
-          alpha: 0.44,
+          alpha: pulse,
           highlight: willClear,
           hasGem: ghostPiece!.gemIndex == i,
+        );
+        canvas.drawRect(
+          rect.deflate(1.2),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8
+            ..color = (willClear ? Colors.white : ghostPiece!.color.bottom).withValues(alpha: 0.55),
         );
       }
     }
 
-    // Line-clear laser glow beams (matches 0:51 in video!)
+    // Line-clear laser glow beams
     for (final fx in flashes) {
       final p = ((nowMs - fx.startMs) / fx.durMs).clamp(0.0, 1.0);
-      final alpha = (1.0 - p) * 0.88;
+      final alpha = (1.0 - p) * 0.90;
       final rect = fx.isRow
           ? Rect.fromLTWH(0, fx.index * cell, size.width, cell)
           : Rect.fromLTWH(fx.index * cell, 0, cell, size.height);
       canvas.drawRect(
         rect,
-        Paint()..color = Color.lerp(fx.color, Colors.white, 0.45)!.withValues(alpha: alpha),
+        Paint()..color = Color.lerp(fx.color, Colors.white, 0.50)!.withValues(alpha: alpha),
       );
     }
 
-    // Spark particles
+    // Spark & confetti particles
     for (final pt in particles) {
       if (pt.life <= 0) continue;
       final s = pt.size * pt.life;
@@ -210,11 +222,32 @@ class ArcadeBoardPainter extends CustomPainter {
       );
     }
 
-    // Bouncy "Good!" / "+60" arcade popups
+    // Big juicy arcade popups with elastic pop-in & crisp outline stroke!
     for (final pop in popups) {
       if (pop.life <= 0) continue;
-      final op = (pop.life * 1.6).clamp(0.0, 1.0);
-      final tp = TextPainter(
+      final op = (pop.life * 2.2).clamp(0.0, 1.0);
+      final age = max(0.0, nowMs - pop.startMs);
+      final popScale = age < 140
+          ? 0.55 + (age / 140.0) * 0.62
+          : (age < 240 ? 1.17 - ((age - 140) / 100.0) * 0.17 : 1.0);
+
+      final strokePainter = TextPainter(
+        text: TextSpan(
+          text: pop.text,
+          style: TextStyle(
+            fontSize: pop.size,
+            fontWeight: FontWeight.w900,
+            foreground: Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 5.5
+              ..strokeJoin = StrokeJoin.round
+              ..color = pop.strokeColor.withValues(alpha: op),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+      final fillPainter = TextPainter(
         text: TextSpan(
           text: pop.text,
           style: TextStyle(
@@ -222,14 +255,26 @@ class ArcadeBoardPainter extends CustomPainter {
             fontWeight: FontWeight.w900,
             color: pop.color.withValues(alpha: op),
             shadows: [
-              Shadow(color: Colors.black.withValues(alpha: 0.45 * op), offset: const Offset(0, 2.5), blurRadius: 4),
-              Shadow(color: Colors.white.withValues(alpha: 0.85 * op), offset: const Offset(0, -1), blurRadius: 2),
+              Shadow(
+                color: Colors.black.withValues(alpha: 0.30 * op),
+                offset: const Offset(0, 3),
+                blurRadius: 5,
+              ),
             ],
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(pop.x - tp.width / 2, pop.y - tp.height / 2));
+
+      final clampedX = pop.x.clamp(fillPainter.width / 2 + 8, size.width - fillPainter.width / 2 - 8);
+      final clampedY = pop.y.clamp(fillPainter.height / 2 + 8, size.height - fillPainter.height / 2 - 8);
+
+      canvas.save();
+      canvas.translate(clampedX, clampedY);
+      canvas.scale(popScale);
+      strokePainter.paint(canvas, Offset(-strokePainter.width / 2, -strokePainter.height / 2));
+      fillPainter.paint(canvas, Offset(-fillPainter.width / 2, -fillPainter.height / 2));
+      canvas.restore();
     }
   }
 
