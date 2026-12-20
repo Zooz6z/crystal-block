@@ -24,21 +24,35 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Scaffold matching Android Gradle wrapper
+      - name: Scaffold Android Gradle wrapper and disable R8 WorkDatabase crash
         run: |
           cp -r android/app/src/main/res /tmp/icon_res_backup
           flutter create --platforms=android --org com.zeyad --project-name crystal_block .
           cp android_overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp -r /tmp/icon_res_backup/* android/app/src/main/res/
+          python3 - << 'PY'
+          import os
+          for p in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
+              if os.path.exists(p):
+                  s = open(p).read()
+                  if 'isMinifyEnabled' not in s and 'signingConfig = signingConfigs.getByName("debug")' in s:
+                      s = s.replace(
+                          'signingConfig = signingConfigs.getByName("debug")',
+                          'signingConfig = signingConfigs.getByName("debug")\n            isMinifyEnabled = false\n            isShrinkResources = false'
+                      )
+                  elif 'minifyEnabled' not in s and 'signingConfig signingConfigs.debug' in s:
+                      s = s.replace(
+                          'signingConfig signingConfigs.debug',
+                          'signingConfig signingConfigs.debug\n            minifyEnabled false\n            shrinkResources false'
+                      )
+                  open(p, 'w').write(s)
+          PY
 
       - name: Fetch dependencies
         run: flutter pub get
 
-      - name: Analyze Dart code (show all issues)
-        run: flutter analyze --no-fatal-infos || true
-
-      - name: Build Release APK (continue on error to show all issues)
-        run: flutter build apk --release || (cd android && ./gradlew assembleRelease --continue --stacktrace)
+      - name: Build Release APK
+        run: flutter build apk --release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
