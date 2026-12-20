@@ -24,7 +24,7 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Scaffold Android Gradle wrapper and disable R8 WorkDatabase crash
+      - name: Scaffold Android Gradle wrapper (R8 safe)
         run: |
           cp -r android/app/src/main/res /tmp/icon_res_backup
           flutter create --platforms=android --org com.zeyad --project-name crystal_block .

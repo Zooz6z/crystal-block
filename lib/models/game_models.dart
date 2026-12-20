@@ -1,161 +1,148 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'world_theme.dart';
+import 'themes.dart';
 
 enum GameMode { adventure, classic }
 
-class GridCell {
-  final TilePalette palette;
-  final bool hasGem;
-
-  const GridCell({required this.palette, this.hasGem = false});
-}
-
-class CrystalPiece {
+class BlockPiece {
   final List<List<int>> cells;
-  final TilePalette palette;
-  final int gemCellIdx;
+  final BlockColor color;
+  final int gemIndex;
 
-  const CrystalPiece({
+  const BlockPiece({
     required this.cells,
-    required this.palette,
-    this.gemCellIdx = -1,
+    required this.color,
+    this.gemIndex = -1,
   });
 
   int get rows {
-    int maxR = 0;
-    for (final c in cells) {
-      if (c[0] > maxR) maxR = c[0];
+    int m = 0;
+    for (final p in cells) {
+      if (p[0] > m) m = p[0];
     }
-    return maxR + 1;
+    return m + 1;
   }
 
   int get cols {
-    int maxC = 0;
-    for (final c in cells) {
-      if (c[1] > maxC) maxC = c[1];
+    int m = 0;
+    for (final p in cells) {
+      if (p[1] > m) m = p[1];
     }
-    return maxC + 1;
-  }
-
-  CrystalPiece rotatedCW() {
-    int maxR = 0;
-    for (final c in cells) {
-      if (c[0] > maxR) maxR = c[0];
-    }
-    final raw = cells.map((p) => [p[1], maxR - p[0]]).toList();
-    int minR = 99, minC = 99;
-    for (final p in raw) {
-      if (p[0] < minR) minR = p[0];
-      if (p[1] < minC) minC = p[1];
-    }
-    final normalized = raw.map((p) => [p[0] - minR, p[1] - minC]).toList();
-    return CrystalPiece(cells: normalized, palette: palette, gemCellIdx: gemCellIdx);
+    return m + 1;
   }
 }
 
-class CrystalParticle {
-  double x, y, vx, vy, size, rot, vrot, life, decay;
-  final Color color;
-
-  CrystalParticle({
-    required this.x,
-    required this.y,
-    required this.vx,
-    required this.vy,
-    required this.size,
-    required this.rot,
-    required this.vrot,
-    required this.color,
-    required this.decay,
-  }) : life = 1.0;
-}
-
-class ClearingCellFx {
-  final int r, c;
-  final TilePalette palette;
+class CellData {
+  final BlockColor color;
   final bool hasGem;
+  const CellData({required this.color, this.hasGem = false});
+}
+
+class ClearFlashFx {
+  final bool isRow;
+  final int index;
+  final Color color;
   final double startMs;
   final double durMs;
 
-  const ClearingCellFx({
-    required this.r,
-    required this.c,
-    required this.palette,
-    required this.hasGem,
+  const ClearFlashFx({
+    required this.isRow,
+    required this.index,
+    required this.color,
     required this.startMs,
     required this.durMs,
   });
 }
 
-class FloatingPopup {
+class SparkParticle {
+  double x, y, vx, vy, size, life, decay;
+  final Color color;
+  SparkParticle({
+    required this.x,
+    required this.y,
+    required this.vx,
+    required this.vy,
+    required this.size,
+    required this.color,
+    required this.decay,
+  }) : life = 1.0;
+}
+
+class CalloutPopup {
   double x, y, life;
   final String text;
   final Color color;
-  final double fontSize;
-
-  FloatingPopup({
+  final double size;
+  CalloutPopup({
     required this.x,
     required this.y,
     required this.text,
     required this.color,
-    required this.fontSize,
+    required this.size,
   }) : life = 1.0;
 }
 
-class ShapeDef {
-  final int weight;
+class ShapeSpec {
+  final int w;
   final List<List<int>> cells;
-  const ShapeDef(this.weight, this.cells);
+  const ShapeSpec(this.w, this.cells);
 }
 
-const List<ShapeDef> kShapes = [
-  ShapeDef(5,  [[0,0]]),
-  ShapeDef(9,  [[0,0],[0,1]]),
-  ShapeDef(9,  [[0,0],[1,0]]),
-  ShapeDef(11, [[0,0],[0,1],[0,2]]),
-  ShapeDef(11, [[0,0],[1,0],[2,0]]),
-  ShapeDef(7,  [[0,0],[0,1],[0,2],[0,3]]),
-  ShapeDef(7,  [[0,0],[1,0],[2,0],[3,0]]),
-  ShapeDef(4,  [[0,0],[0,1],[0,2],[0,3],[0,4]]),
-  ShapeDef(4,  [[0,0],[1,0],[2,0],[3,0],[4,0]]),
-  ShapeDef(12, [[0,0],[0,1],[1,0],[1,1]]),
-  ShapeDef(6,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]]),
-  ShapeDef(6,  [[0,0],[0,1],[1,0],[1,1],[2,0],[2,1]]),
-  ShapeDef(4,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2],[2,0],[2,1],[2,2]]),
-  ShapeDef(10, [[0,0],[1,0],[1,1]]),
-  ShapeDef(10, [[0,1],[1,0],[1,1]]),
-  ShapeDef(10, [[0,0],[0,1],[1,0]]),
-  ShapeDef(10, [[0,0],[0,1],[1,1]]),
-  ShapeDef(6,  [[0,0],[1,0],[2,0],[2,1]]),
-  ShapeDef(6,  [[0,1],[1,1],[2,0],[2,1]]),
-  ShapeDef(6,  [[0,0],[0,1],[0,2],[1,0]]),
-  ShapeDef(6,  [[0,0],[0,1],[0,2],[1,2]]),
-  ShapeDef(6,  [[0,0],[0,1],[0,2],[1,1]]),
-  ShapeDef(6,  [[1,0],[1,1],[1,2],[0,1]]),
-  ShapeDef(5,  [[0,0],[1,0],[2,0],[1,1]]),
-  ShapeDef(5,  [[0,1],[1,1],[2,1],[1,0]]),
-  ShapeDef(5,  [[0,0],[0,1],[1,1],[1,2]]),
-  ShapeDef(5,  [[0,1],[0,2],[1,0],[1,1]]),
+const List<ShapeSpec> kBlockShapes = [
+  // Lines
+  ShapeSpec(8,  [[0,0],[0,1]]),
+  ShapeSpec(8,  [[0,0],[1,0]]),
+  ShapeSpec(11, [[0,0],[0,1],[0,2]]),
+  ShapeSpec(11, [[0,0],[1,0],[2,0]]),
+  ShapeSpec(8,  [[0,0],[0,1],[0,2],[0,3]]),
+  ShapeSpec(8,  [[0,0],[1,0],[2,0],[3,0]]),
+  ShapeSpec(5,  [[0,0],[0,1],[0,2],[0,3],[0,4]]),
+  ShapeSpec(5,  [[0,0],[1,0],[2,0],[3,0],[4,0]]),
+  // Squares & Rectangles
+  ShapeSpec(12, [[0,0],[0,1],[1,0],[1,1]]),
+  ShapeSpec(7,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]]),
+  ShapeSpec(7,  [[0,0],[0,1],[1,0],[1,1],[2,0],[2,1]]),
+  ShapeSpec(5,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2],[2,0],[2,1],[2,2]]),
+  // Diagonals (Just like real Block Blast!)
+  ShapeSpec(7,  [[0,0],[1,1]]),
+  ShapeSpec(7,  [[0,1],[1,0]]),
+  ShapeSpec(6,  [[0,0],[1,1],[2,2]]),
+  ShapeSpec(6,  [[0,2],[1,1],[2,0]]),
+  // L & Corners
+  ShapeSpec(10, [[0,0],[1,0],[1,1]]),
+  ShapeSpec(10, [[0,1],[1,0],[1,1]]),
+  ShapeSpec(10, [[0,0],[0,1],[1,0]]),
+  ShapeSpec(10, [[0,0],[0,1],[1,1]]),
+  ShapeSpec(6,  [[0,0],[1,0],[2,0],[2,1]]),
+  ShapeSpec(6,  [[0,1],[1,1],[2,0],[2,1]]),
+  ShapeSpec(6,  [[0,0],[0,1],[0,2],[1,0]]),
+  ShapeSpec(6,  [[0,0],[0,1],[0,2],[1,2]]),
+  ShapeSpec(5,  [[0,0],[1,0],[2,0],[2,1],[2,2]]),
+  ShapeSpec(5,  [[0,2],[1,2],[2,0],[2,1],[2,2]]),
+  // T & Z
+  ShapeSpec(7,  [[0,0],[0,1],[0,2],[1,1]]),
+  ShapeSpec(7,  [[1,0],[1,1],[1,2],[0,1]]),
+  ShapeSpec(6,  [[0,0],[1,0],[2,0],[1,1]]),
+  ShapeSpec(6,  [[0,1],[1,1],[2,1],[1,0]]),
+  ShapeSpec(5,  [[0,0],[0,1],[1,1],[1,2]]),
+  ShapeSpec(5,  [[0,1],[0,2],[1,0],[1,1]]),
 ];
 
-CrystalPiece generateRandomPiece(Random rng, {bool allowGem = false}) {
+BlockPiece createRandomPiece(Random rng, BoardTheme theme, {bool allowGem = false}) {
   int total = 0;
-  for (final s in kShapes) {
-    total += s.weight;
+  for (final s in kBlockShapes) {
+    total += s.w;
   }
   int roll = rng.nextInt(total);
-  ShapeDef chosen = kShapes.first;
-  for (final s in kShapes) {
-    roll -= s.weight;
+  ShapeSpec chosen = kBlockShapes.first;
+  for (final s in kBlockShapes) {
+    roll -= s.w;
     if (roll < 0) {
       chosen = s;
       break;
     }
   }
-  final pal = kTilePalettes[rng.nextInt(kTilePalettes.length)];
-  final gemIdx = (allowGem && rng.nextDouble() < 0.55)
-      ? rng.nextInt(chosen.cells.length)
-      : -1;
-  return CrystalPiece(cells: chosen.cells, palette: pal, gemCellIdx: gemIdx);
+  final color = theme.blockColors[rng.nextInt(theme.blockColors.length)];
+  final gemIdx = (allowGem && rng.nextDouble() < 0.5) ? rng.nextInt(chosen.cells.length) : -1;
+  return BlockPiece(cells: chosen.cells, color: color, gemIndex: gemIdx);
 }

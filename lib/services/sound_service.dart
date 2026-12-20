@@ -7,7 +7,7 @@ class SoundService {
   static final SoundService instance = SoundService._();
 
   final List<AudioPlayer> _pool = [];
-  int _cursor = 0;
+  int _idx = 0;
   bool _muted = false;
 
   bool get isMuted => _muted;
@@ -24,22 +24,20 @@ class SoundService {
   Future<void> toggleMute() async {
     _muted = !_muted;
     await StorageService.instance.setMuted(_muted);
-    if (!_muted) {
-      play('click.wav');
-    }
+    if (!_muted) play('click.wav');
   }
 
-  void play(String fileName, {double volume = 0.85}) {
+  void play(String file, {double vol = 0.9}) {
     if (_muted || _pool.isEmpty) return;
-    final player = _pool[_cursor % _pool.length];
-    _cursor++;
-    player.stop().then((_) {
-      player.setVolume(volume);
-      player.play(AssetSource('audio/$fileName'));
+    final p = _pool[_idx % _pool.length];
+    _idx++;
+    p.stop().then((_) {
+      p.setVolume(vol);
+      p.play(AssetSource('audio/$file'));
     }).catchError((_) {});
   }
 
-  void hapticLight() => HapticFeedback.lightImpact();
-  void hapticMedium() => HapticFeedback.mediumImpact();
-  void hapticHeavy() => HapticFeedback.heavyImpact();
+  void tapHaptic() => HapticFeedback.selectionClick();
+  void dropHaptic() => HapticFeedback.lightImpact();
+  void clearHaptic() => HapticFeedback.mediumImpact();
 }

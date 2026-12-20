@@ -7,11 +7,11 @@ class AdService {
   AdService._();
   static final AdService instance = AdService._();
 
-  InterstitialAd? _interstitialAd;
-  RewardedAd? _rewardedAd;
-  int _stagesSinceInterstitial = 0;
+  InterstitialAd? _interstitial;
+  RewardedAd? _rewarded;
+  int _roundsSinceInterstitial = 0;
 
-  Future<void> initialize() async {
+  Future<void> init() async {
     if (kIsWeb || !Platform.isAndroid) return;
     try {
       await MobileAds.instance.initialize();
@@ -20,10 +20,10 @@ class AdService {
     } catch (_) {}
   }
 
-  BannerAd? createBannerAd({required VoidCallback onLoaded}) {
-    if (kIsWeb || !Platform.isAndroid || AdConfig.bannerAdUnitId.isEmpty) return null;
-    final banner = BannerAd(
-      adUnitId: AdConfig.bannerAdUnitId,
+  BannerAd? createBanner({required VoidCallback onLoaded}) {
+    if (kIsWeb || !Platform.isAndroid || AdConfig.bannerId.isEmpty) return null;
+    final b = BannerAd(
+      adUnitId: AdConfig.bannerId,
       size: AdSize.banner,
       request: const AdRequest(),
       listener: BannerAdListener(
@@ -31,82 +31,77 @@ class AdService {
         onAdFailedToLoad: (ad, _) => ad.dispose(),
       ),
     );
-    banner.load();
-    return banner;
+    b.load();
+    return b;
   }
 
   void _loadInterstitial() {
-    if (AdConfig.interstitialAdUnitId.isEmpty) return;
+    if (AdConfig.interstitialId.isEmpty) return;
     InterstitialAd.load(
-      adUnitId: AdConfig.interstitialAdUnitId,
+      adUnitId: AdConfig.interstitialId,
       request: const AdRequest(),
       adLoadCallback: InterstitialAdLoadCallback(
-        onAdLoaded: (ad) => _interstitialAd = ad,
-        onAdFailedToLoad: (_) => _interstitialAd = null,
+        onAdLoaded: (ad) => _interstitial = ad,
+        onAdFailedToLoad: (_) => _interstitial = null,
       ),
     );
   }
 
   void _loadRewarded() {
-    if (AdConfig.rewardedAdUnitId.isEmpty) return;
+    if (AdConfig.rewardedId.isEmpty) return;
     RewardedAd.load(
-      adUnitId: AdConfig.rewardedAdUnitId,
+      adUnitId: AdConfig.rewardedId,
       request: const AdRequest(),
       rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) => _rewardedAd = ad,
-        onAdFailedToLoad: (_) => _rewardedAd = null,
+        onAdLoaded: (ad) => _rewarded = ad,
+        onAdFailedToLoad: (_) => _rewarded = null,
       ),
     );
   }
 
-  /// Shows an interstitial ad only once every 2 completed stages (retention-friendly).
-  void maybeShowInterstitialAfterStage() {
-    _stagesSinceInterstitial++;
-    if (_stagesSinceInterstitial < 2) return;
-    if (_interstitialAd == null) {
-      _loadInterstitial();
+  void maybeShowInterstitial() {
+    _roundsSinceInterstitial++;
+    if (_roundsSinceInterstitial < 2 || _interstitial == null) {
+      if (_interstitial == null) _loadInterstitial();
       return;
     }
-    _stagesSinceInterstitial = 0;
-    _interstitialAd!.fullScreenContentCallback = FullScreenContentCallback(
+    _roundsSinceInterstitial = 0;
+    _interstitial!.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
-        _interstitialAd = null;
+        _interstitial = null;
         _loadInterstitial();
       },
       onAdFailedToShowFullScreenContent: (ad, _) {
         ad.dispose();
-        _interstitialAd = null;
+        _interstitial = null;
         _loadInterstitial();
       },
     );
-    _interstitialAd!.show();
+    _interstitial!.show();
   }
 
-  /// Shows a Rewarded Video Ad; falls back gracefully if offline so the user is never blocked.
-  void showRewardedAd({required VoidCallback onRewardEarned}) {
-    if (_rewardedAd == null) {
+  void showRewarded({required VoidCallback onEarned}) {
+    if (_rewarded == null) {
       _loadRewarded();
-      onRewardEarned();
+      onEarned();
       return;
     }
-    bool rewarded = false;
-    _rewardedAd!.fullScreenContentCallback = FullScreenContentCallback(
+    bool got = false;
+    _rewarded!.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
-        _rewardedAd = null;
+        _rewarded = null;
         _loadRewarded();
-        if (rewarded) onRewardEarned();
+        if (got) onEarned();
       },
       onAdFailedToShowFullScreenContent: (ad, _) {
         ad.dispose();
-        _rewardedAd = null;
+        _rewarded = null;
         _loadRewarded();
-        onRewardEarned();
+        onEarned();
       },
     );
-    _rewardedAd!.show(
-      onUserEarnedReward: (_, __) => rewarded = true,
-    );
+    _rewarded!.show(onUserEarnedReward: (_, __) => got = true);
   }
 }

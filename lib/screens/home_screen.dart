@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/game_models.dart';
-import '../models/world_theme.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
-import '../widgets/ambient_world_bg.dart';
-import 'transition_screen.dart';
+import 'game_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,15 +12,17 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  void _openMode(GameMode mode) {
+  void _launch(GameMode mode) {
     SoundService.instance.play('click.wav');
-    SoundService.instance.hapticLight();
+    SoundService.instance.tapHaptic();
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TransitionScreen(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => GameScreen(
           mode: mode,
-          stage: StorageService.instance.currentStage,
+          initialLevel: StorageService.instance.adventureLevel,
         ),
+        transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
       ),
     ).then((_) {
       if (mounted) setState(() {});
@@ -33,140 +31,121 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final storage = StorageService.instance;
-    final stage = storage.currentStage;
-    final world = kWorlds[(stage - 1) % kWorlds.length];
+    final best = StorageService.instance.bestScore;
+    final level = StorageService.instance.adventureLevel;
 
     return Scaffold(
-      body: AmbientWorldBackground(
-        world: world,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1A56E8), Color(0xFF187DF2), Color(0xFF1A56E8)],
+          ),
+        ),
         child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 430),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+            child: Column(
+              children: [
+                // Top Row: Best Score Crown + Sound Toggle
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    GlassCard(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: world.accent.withValues(alpha: 0.2),
-                                    borderRadius: BorderRadius.circular(99),
-                                  ),
-                                  child: Text(
-                                    'المرحلة $stage · ${world.nameAr}',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: world.textMain,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  onPressed: () async {
-                                    await SoundService.instance.toggleMute();
-                                    if (mounted) setState(() {});
-                                  },
-                                  icon: Icon(
-                                    SoundService.instance.isMuted
-                                        ? LucideIcons.volumeX
-                                        : LucideIcons.volume2,
-                                    color: world.textMain,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(22),
-                              child: Image.asset(
-                                'assets/images/app_icon.png',
-                                width: 78,
-                                height: 78,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              'كريستال بلوك',
-                              style: TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w900,
-                                color: world.textMain,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'كل مرحلة بتخلصها بتفتح عالم وتصميم جديد تلقائيًا',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: world.textSub,
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                            Row(
-                              children: [
-                                _StatPill(
-                                  label: 'أعلى رقم',
-                                  value: '${storage.bestScore}',
-                                  valueColor: world.accentWarm,
-                                  world: world,
-                                ),
-                                const SizedBox(width: 8),
-                                _StatPill(
-                                  label: 'المراحل',
-                                  value: '${storage.stagesCleared}',
-                                  valueColor: world.accent,
-                                  world: world,
-                                ),
-                                const SizedBox(width: 8),
-                                _StatPill(
-                                  label: 'السلسلة',
-                                  value: '${storage.streak}',
-                                  valueColor: world.textMain,
-                                  world: world,
-                                ),
-                              ],
-                            ),
-                          ],
+                    Row(
+                      children: [
+                        const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFD426), size: 30),
+                        const SizedBox(width: 6),
+                        Text(
+                          '$best',
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFFFFE15D),
+                          ),
                         ),
+                      ],
+                    ),
+                    IconButton(
+                      onPressed: () async {
+                        await SoundService.instance.toggleMute();
+                        if (mounted) setState(() {});
+                      },
+                      icon: Icon(
+                        SoundService.instance.isMuted
+                            ? Icons.volume_off_rounded
+                            : Icons.settings_rounded,
+                        color: Colors.white,
+                        size: 30,
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    _ModeActionCard(
-                      world: world,
-                      icon: LucideIcons.gem,
-                      iconBg: world.accent,
-                      title: 'مغامرة المراحل',
-                      subtitle: 'اجمع الجواهر وخلّص اللوحة لتتغير تلقائيًا للعالم التالي',
-                      badge: 'مرحلة $stage',
-                      onTap: () => _openMode(GameMode.adventure),
-                    ),
-                    const SizedBox(height: 12),
-                    _ModeActionCard(
-                      world: world,
-                      icon: LucideIcons.infinity,
-                      iconBg: world.accentWarm,
-                      title: 'الوضع الكلاسيكي',
-                      subtitle: 'لعب لا نهائي وكسر أرقام — التصميم يتغير مع كل موجة',
-                      badge: 'لا نهائي',
-                      onTap: () => _openMode(GameMode.classic),
                     ),
                   ],
                 ),
-              ),
+
+                const Spacer(flex: 2),
+
+                // Chunky 3D Colorful Arcade Title with Crown
+                Column(
+                  children: [
+                    const Icon(Icons.workspace_premium_rounded, color: Color(0xFFFFD426), size: 46),
+                    const SizedBox(height: 2),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: const [
+                        _LogoLetter('B', Color(0xFFFF9800)),
+                        _LogoLetter('L', Color(0xFF42E66B)),
+                        _LogoLetter('O', Color(0xFFFF4D5A)),
+                        _LogoLetter('C', Color(0xFF36C8FF)),
+                        _LogoLetter('K', Color(0xFFA86BFF)),
+                      ],
+                    ),
+                    const Text(
+                      'BLAST',
+                      style: TextStyle(
+                        fontSize: 40,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 3,
+                        color: Color(0xFF5CE1FF),
+                        height: 0.95,
+                        shadows: [
+                          Shadow(color: Color(0x660B2878), offset: Offset(0, 5), blurRadius: 6),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'ADVENTURE MASTER',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 2.8,
+                        color: const Color(0xFF0A2A66).withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const Spacer(flex: 3),
+
+                // Chunky 3D Glossy Arcade Buttons (Exact video look!)
+                _Arcade3DButton(
+                  label: 'مغامرة · مرحلة $level',
+                  icon: Icons.location_on_rounded,
+                  topColor: const Color(0xFFFFB929),
+                  lipColor: const Color(0xFFCC7B00),
+                  onTap: () => _launch(GameMode.adventure),
+                ),
+                const SizedBox(height: 16),
+                _Arcade3DButton(
+                  label: 'الوضع الكلاسيكي',
+                  icon: Icons.all_inclusive_rounded,
+                  topColor: const Color(0xFF1BD193),
+                  lipColor: const Color(0xFF0E9666),
+                  onTap: () => _launch(GameMode.classic),
+                ),
+
+                const Spacer(flex: 2),
+              ],
             ),
           ),
         ),
@@ -175,40 +154,25 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _StatPill extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color valueColor;
-  final WorldTheme world;
-
-  const _StatPill({
-    required this.label,
-    required this.value,
-    required this.valueColor,
-    required this.world,
-  });
+class _LogoLetter extends StatelessWidget {
+  final String char;
+  final Color color;
+  const _LogoLetter(this.char, this.color);
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-        decoration: BoxDecoration(
-          color: world.cellFill,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: world.cellStroke),
-        ),
-        child: Column(
-          children: [
-            Text(
-              label,
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: world.textSub),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              value,
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: valueColor),
-            ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Text(
+        char,
+        style: TextStyle(
+          fontSize: 54,
+          fontWeight: FontWeight.w900,
+          color: color,
+          height: 1.0,
+          shadows: const [
+            Shadow(color: Color(0x66091E5A), offset: Offset(0, 6), blurRadius: 4),
+            Shadow(color: Colors.white54, offset: Offset(0, -1.5), blurRadius: 1),
           ],
         ),
       ),
@@ -216,76 +180,73 @@ class _StatPill extends StatelessWidget {
   }
 }
 
-class _ModeActionCard extends StatelessWidget {
-  final WorldTheme world;
+class _Arcade3DButton extends StatefulWidget {
+  final String label;
   final IconData icon;
-  final Color iconBg;
-  final String title;
-  final String subtitle;
-  final String badge;
+  final Color topColor;
+  final Color lipColor;
   final VoidCallback onTap;
 
-  const _ModeActionCard({
-    required this.world,
+  const _Arcade3DButton({
+    required this.label,
     required this.icon,
-    required this.iconBg,
-    required this.title,
-    required this.subtitle,
-    required this.badge,
+    required this.topColor,
+    required this.lipColor,
     required this.onTap,
   });
 
   @override
+  State<_Arcade3DButton> createState() => _Arcade3DButtonState();
+}
+
+class _Arcade3DButtonState extends State<_Arcade3DButton> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: onTap,
-      child: GlassCard(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: iconBg.withValues(alpha: 0.24),
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(color: iconBg.withValues(alpha: 0.55)),
-                ),
-                child: Icon(icon, color: world.textMain, size: 22),
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) {
+        setState(() => _pressed = false);
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 80),
+        transform: Matrix4.translationValues(0, _pressed ? 4 : 0, 0),
+        height: 62,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: widget.topColor,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: widget.lipColor,
+              offset: Offset(0, _pressed ? 2 : 6),
+              blurRadius: 0,
+            ),
+            const BoxShadow(
+              color: Color(0x33000000),
+              offset: Offset(0, 10),
+              blurRadius: 14,
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(widget.icon, color: Colors.white, size: 28),
+            const SizedBox(width: 10),
+            Text(
+              widget.label,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+                shadows: [Shadow(color: Color(0x33000000), offset: Offset(0, 2), blurRadius: 2)],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: world.textMain),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: world.textSub),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: world.cellFill,
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(color: world.cellStroke),
-                ),
-                child: Text(
-                  badge,
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: world.textMain),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

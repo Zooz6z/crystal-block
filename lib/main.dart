@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'screens/splash_screen.dart';
 import 'services/ad_service.dart';
 import 'services/sound_service.dart';
@@ -14,27 +13,21 @@ Future<void> main() async {
 
   await StorageService.instance.init();
   await SoundService.instance.init();
-  await LiquidGlassWidgets.initialize();
-  AdService.instance.initialize();
+  AdService.instance.init();
 
-  runApp(LiquidGlassWidgets.wrap(child: const CrystalBlockApp()));
+  runApp(const BlockArcadeApp());
 }
 
-class CrystalBlockApp extends StatelessWidget {
-  const CrystalBlockApp({super.key});
+class BlockArcadeApp extends StatelessWidget {
+  const BlockArcadeApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'كريستال بلوك',
+      title: 'Block Blast Arcade',
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: child ?? const SizedBox.shrink(),
-      ),
       theme: ThemeData(
-        brightness: Brightness.dark,
-        textTheme: GoogleFonts.cairoTextTheme(ThemeData.dark().textTheme),
+        textTheme: GoogleFonts.cairoTextTheme(),
         useMaterial3: true,
       ),
       home: const SplashScreen(),
