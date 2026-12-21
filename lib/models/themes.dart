@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+enum BlockStyle { bevel3D, glossyJelly, crystalGem, neonArcade, warmWood }
+
 class BlockColor {
   final Color base;
   final Color top;
@@ -17,15 +19,15 @@ class BlockColor {
     required this.inner,
   });
 
-  factory BlockColor.fromHex(Color base) {
-    final hsl = HSLColor.fromColor(base);
+  factory BlockColor.fromBase(Color c) {
+    final hsl = HSLColor.fromColor(c);
     return BlockColor(
-      base: base,
-      top: hsl.withLightness((hsl.lightness + 0.20).clamp(0.0, 0.96)).toColor(),
-      left: hsl.withLightness((hsl.lightness + 0.08).clamp(0.0, 0.92)).toColor(),
-      right: hsl.withLightness((hsl.lightness - 0.12).clamp(0.08, 1.0)).toColor(),
-      bottom: hsl.withLightness((hsl.lightness - 0.22).clamp(0.05, 1.0)).toColor(),
-      inner: hsl.withLightness((hsl.lightness + 0.03).clamp(0.0, 0.92)).toColor(),
+      base: c,
+      top: hsl.withLightness((hsl.lightness + 0.17).clamp(0.0, 1.0)).toColor(),
+      left: hsl.withLightness((hsl.lightness + 0.08).clamp(0.0, 1.0)).toColor(),
+      right: hsl.withLightness((hsl.lightness - 0.10).clamp(0.0, 1.0)).toColor(),
+      bottom: hsl.withLightness((hsl.lightness - 0.19).clamp(0.0, 1.0)).toColor(),
+      inner: c,
     );
   }
 }
@@ -53,87 +55,82 @@ class BoardTheme {
 }
 
 final List<BoardTheme> kBoardThemes = [
-  // 0. Exact Mint Glacier from Block Blast video
+  // 1. Mint Glacier (Bright signature palette)
   BoardTheme(
     name: 'Mint Glacier',
     bgColor: const Color(0xFFD2FFF7),
     boardBg: const Color(0xFFE9FFFC),
     boardBorder: const Color(0xFF66C7B7),
     gridLine: const Color(0xFFC3EFE7),
-    scoreColor: const Color(0xFF429E91),
-    iconColor: const Color(0xFF43B4A4),
+    scoreColor: const Color(0xFF1F9A8A),
+    iconColor: const Color(0xFF39B9A6),
     blockColors: [
-      BlockColor.fromHex(const Color(0xFF42CBB8)),
+      BlockColor.fromBase(const Color(0xFF42CBB8)),
+      BlockColor.fromBase(const Color(0xFF2EB5E5)),
+      BlockColor.fromBase(const Color(0xFFFF8F3F)),
     ],
   ),
-  // 1. Classic Royal Blue Multi-Color
+  // 2. Classic Royal Arcade (Vibrant multi-color!)
   BoardTheme(
-    name: 'Classic Arcade',
-    bgColor: const Color(0xFF3956A6),
-    boardBg: const Color(0xFF1F2D54),
-    boardBorder: const Color(0xFF162040),
-    gridLine: const Color(0xFF2B3D6B),
+    name: 'Royal Arcade',
+    bgColor: const Color(0xFF2E54B3),
+    boardBg: const Color(0xFF1F3878),
+    boardBorder: const Color(0xFF4F7CE6),
+    gridLine: const Color(0xFF2B4894),
     scoreColor: Colors.white,
-    iconColor: const Color(0xFF9FB8FF),
+    iconColor: const Color(0xFFDCE7FF),
     blockColors: [
-      BlockColor.fromHex(const Color(0xFFFF5252)),
-      BlockColor.fromHex(const Color(0xFFFF9800)),
-      BlockColor.fromHex(const Color(0xFFFFD600)),
-      BlockColor.fromHex(const Color(0xFF2EE070)),
-      BlockColor.fromHex(const Color(0xFF1EC8FF)),
-      BlockColor.fromHex(const Color(0xFF4B7BFF)),
+      BlockColor.fromBase(const Color(0xFFFF5252)),
+      BlockColor.fromBase(const Color(0xFFFFB300)),
+      BlockColor.fromBase(const Color(0xFF2EE070)),
+      BlockColor.fromBase(const Color(0xFF2CC5FF)),
+      BlockColor.fromBase(const Color(0xFF9F6BFF)),
     ],
   ),
-  // 2. Sky Azure Pastel
+  // 3. Peach Sunset
   BoardTheme(
-    name: 'Sky Azure',
-    bgColor: const Color(0xFFD8F1FF),
-    boardBg: const Color(0xFFEDF9FF),
-    boardBorder: const Color(0xFF68B7E8),
-    gridLine: const Color(0xFFC5E6FA),
-    scoreColor: const Color(0xFF2E84BD),
-    iconColor: const Color(0xFF3A9BDC),
+    name: 'Peach Sunset',
+    bgColor: const Color(0xFFFFEFE0),
+    boardBg: const Color(0xFFFFF8F2),
+    boardBorder: const Color(0xFFE89A63),
+    gridLine: const Color(0xFFF3DAC6),
+    scoreColor: const Color(0xFFD9641E),
+    iconColor: const Color(0xFFE07A38),
     blockColors: [
-      BlockColor.fromHex(const Color(0xFF3EA8F0)),
+      BlockColor.fromBase(const Color(0xFFFF8243)),
+      BlockColor.fromBase(const Color(0xFFFF5C77)),
+      BlockColor.fromBase(const Color(0xFFFFB830)),
     ],
   ),
-  // 3. Coral Peach
+  // 4. Sky Lavender
   BoardTheme(
-    name: 'Coral Peach',
-    bgColor: const Color(0xFFFFE7DF),
-    boardBg: const Color(0xFFFFF4F0),
-    boardBorder: const Color(0xFFEB8E75),
-    gridLine: const Color(0xFFFCD6CA),
-    scoreColor: const Color(0xFFD45B42),
-    iconColor: const Color(0xFFE2735B),
+    name: 'Sky Lavender',
+    bgColor: const Color(0xFFECE9FF),
+    boardBg: const Color(0xFFF7F5FF),
+    boardBorder: const Color(0xFF8B7CE8),
+    gridLine: const Color(0xFFDAD4F7),
+    scoreColor: const Color(0xFF5D48C7),
+    iconColor: const Color(0xFF7763E0),
     blockColors: [
-      BlockColor.fromHex(const Color(0xFFF06E58)),
+      BlockColor.fromBase(const Color(0xFF836FFF)),
+      BlockColor.fromBase(const Color(0xFF42C2FF)),
+      BlockColor.fromBase(const Color(0xFFFF6EC7)),
     ],
   ),
-  // 4. Sunny Gold
+  // 5. Cyber Midnight (Awesome with Neon Arcade blocks!)
   BoardTheme(
-    name: 'Sunny Gold',
-    bgColor: const Color(0xFFFFF5CE),
-    boardBg: const Color(0xFFFFFBEB),
-    boardBorder: const Color(0xFFE6B749),
-    gridLine: const Color(0xFFF7E5A3),
-    scoreColor: const Color(0xFFC88B14),
-    iconColor: const Color(0xFFDBA026),
+    name: 'Cyber Midnight',
+    bgColor: const Color(0xFF121831),
+    boardBg: const Color(0xFF1B2447),
+    boardBorder: const Color(0xFF3E52A0),
+    gridLine: const Color(0xFF273363),
+    scoreColor: const Color(0xFF6EF7FF),
+    iconColor: const Color(0xFF9FB4FF),
     blockColors: [
-      BlockColor.fromHex(const Color(0xFFF2AE2E)),
-    ],
-  ),
-  // 5. Fresh Emerald
-  BoardTheme(
-    name: 'Fresh Emerald',
-    bgColor: const Color(0xFFD8FBE3),
-    boardBg: const Color(0xFFEDFFF3),
-    boardBorder: const Color(0xFF5DC480),
-    gridLine: const Color(0xFFC0F0D0),
-    scoreColor: const Color(0xFF289650),
-    iconColor: const Color(0xFF34B362),
-    blockColors: [
-      BlockColor.fromHex(const Color(0xFF32C46C)),
+      BlockColor.fromBase(const Color(0xFF00E5FF)),
+      BlockColor.fromBase(const Color(0xFFFF3D8B)),
+      BlockColor.fromBase(const Color(0xFF76FF03)),
+      BlockColor.fromBase(const Color(0xFFFFD600)),
     ],
   ),
 ];

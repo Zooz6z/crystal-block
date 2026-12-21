@@ -15,12 +15,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 650))..forward();
-    Timer(const Duration(milliseconds: 1100), () {
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 620))..forward();
+    Timer(const Duration(milliseconds: 1050), () {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 320),
+          transitionDuration: const Duration(milliseconds: 300),
           pageBuilder: (_, __, ___) => const HomeScreen(),
           transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
         ),

@@ -1,7 +1,7 @@
 name: crystal_block
-description: Cube Rush - Fast 8x8 Arcade Block Puzzle APK with Multi-Language Support, Smooth Drag Offset, Juicy Combos, and AdMob.
+description: Cube Rush v4 - Ultimate 8x8 Arcade Block Puzzle with Human Voice Announcer (AR/EN), 4 Challenge Tracks, 5 Block Designs, x10 Mega Multipliers, and 120Hz Instant Drag.
 publish_to: 'none'
-version: 3.0.0+3
+version: 4.0.0+4
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
@@ -30,5 +30,19 @@ flutter:
     - assets/audio/clear_1.wav
     - assets/audio/clear_2.wav
     - assets/audio/clear_mega.wav
+    - assets/audio/mega_bonus.wav
+    - assets/audio/ice_crack.wav
     - assets/audio/win.wav
     - assets/audio/gameover.wav
+    - assets/audio/en_good.wav
+    - assets/audio/en_very_good.wav
+    - assets/audio/en_great.wav
+    - assets/audio/en_excellent.wav
+    - assets/audio/en_amazing.wav
+    - assets/audio/en_unbelievable.wav
+    - assets/audio/ar_good.wav
+    - assets/audio/ar_very_good.wav
+    - assets/audio/ar_great.wav
+    - assets/audio/ar_excellent.wav
+    - assets/audio/ar_amazing.wav
+    - assets/audio/ar_unbelievable.wav

@@ -4,6 +4,7 @@ import '../models/game_models.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
 import 'game_screen.dart';
+import 'tracks_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -13,16 +14,27 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  void _launch(GameMode mode) {
+  void _launchClassic() {
     SoundService.instance.play('click.wav');
     SoundService.instance.tapHaptic();
     Navigator.of(context).push(
       PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 240),
-        pageBuilder: (_, __, ___) => GameScreen(
-          mode: mode,
-          initialLevel: StorageService.instance.adventureLevel,
-        ),
+        transitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, __, ___) => const GameScreen(mode: GameMode.classic, initialLevel: 1),
+        transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
+      ),
+    ).then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _openTracks() {
+    SoundService.instance.play('click.wav');
+    SoundService.instance.tapHaptic();
+    Navigator.of(context).push(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 220),
+        pageBuilder: (_, __, ___) => const TracksScreen(),
         transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
       ),
     ).then((_) {
@@ -37,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (_) => StatefulBuilder(
         builder: (ctx, setDlg) {
           final s = AppStrings.instance;
+          final styleIdx = StorageService.instance.blockStyleIndex;
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             title: Text(
@@ -44,58 +57,81 @@ class _HomeScreenState extends State<HomeScreen> {
               textAlign: TextAlign.center,
               style: const TextStyle(fontWeight: FontWeight.w900),
             ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: Icon(SoundService.instance.isMuted
-                      ? Icons.volume_off_rounded
-                      : Icons.volume_up_rounded),
-                  title: Text(SoundService.instance.isMuted ? s.t('sound_on') : s.t('sound_off')),
-                  onTap: () async {
-                    await SoundService.instance.toggleMute();
-                    setDlg(() {});
-                    if (mounted) setState(() {});
-                  },
-                ),
-                const Divider(),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.language_rounded, size: 20),
-                      const SizedBox(width: 6),
-                      Text(s.t('language'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ],
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: Icon(SoundService.instance.isMuted
+                        ? Icons.volume_off_rounded
+                        : Icons.volume_up_rounded),
+                    title: Text(SoundService.instance.isMuted ? s.t('sound_on') : s.t('sound_off')),
+                    onTap: () async {
+                      await SoundService.instance.toggleMute();
+                      setDlg(() {});
+                      if (mounted) setState(() {});
+                    },
                   ),
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: kSupportedLanguages.map((lang) {
-                    final selected = s.code == lang.code;
-                    return ChoiceChip(
-                      label: Text(
-                        lang.nativeName,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          color: selected ? Colors.white : Colors.black87,
+                  ListTile(
+                    leading: Icon(SoundService.instance.isVoiceEnabled
+                        ? Icons.record_voice_over_rounded
+                        : Icons.voice_over_off_rounded),
+                    title: Text(SoundService.instance.isVoiceEnabled ? s.t('voice_off') : s.t('voice_on')),
+                    onTap: () async {
+                      await SoundService.instance.toggleVoice();
+                      setDlg(() {});
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.widgets_rounded),
+                    title: Text(s.t('change_block_style', {'name': s.t('style_$styleIdx')})),
+                    onTap: () async {
+                      final next = (styleIdx + 1) % 5;
+                      await StorageService.instance.setBlockStyleIndex(next);
+                      SoundService.instance.play('click.wav');
+                      setDlg(() {});
+                    },
+                  ),
+                  const Divider(),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.language_rounded, size: 20),
+                        const SizedBox(width: 6),
+                        Text(s.t('language'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      ],
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: kSupportedLanguages.map((lang) {
+                      final selected = s.code == lang.code;
+                      return ChoiceChip(
+                        label: Text(
+                          lang.nativeName,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: selected ? Colors.white : Colors.black87,
+                          ),
                         ),
-                      ),
-                      selected: selected,
-                      selectedColor: const Color(0xFF1A6BF0),
-                      onSelected: (_) async {
-                        SoundService.instance.play('click.wav');
-                        await s.setLanguage(lang.code);
-                        setDlg(() {});
-                        if (mounted) setState(() {});
-                      },
-                    );
-                  }).toList(),
-                ),
-              ],
+                        selected: selected,
+                        selectedColor: const Color(0xFF1A6BF0),
+                        onSelected: (_) async {
+                          SoundService.instance.play('click.wav');
+                          await s.setLanguage(lang.code);
+                          setDlg(() {});
+                          if (mounted) setState(() {});
+                        },
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
             ),
             actionsAlignment: MainAxisAlignment.center,
             actions: [
@@ -114,7 +150,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.instance;
     final best = StorageService.instance.bestScore;
-    final level = StorageService.instance.adventureLevel;
 
     return Scaffold(
       body: Container(
@@ -130,7 +165,6 @@ class _HomeScreenState extends State<HomeScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
             child: Column(
               children: [
-                // Top Row: Best Score Crown + Settings/Language Gear
                 Directionality(
                   textDirection: TextDirection.ltr,
                   child: Row(
@@ -160,7 +194,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 const Spacer(flex: 2),
 
-                // Chunky 3D Colorful Original Brand Title: CUBE RUSH!
                 Directionality(
                   textDirection: TextDirection.ltr,
                   child: Column(
@@ -205,13 +238,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 const Spacer(flex: 3),
 
-                // Chunky 3D Glossy Arcade Buttons
                 _Arcade3DButton(
-                  label: s.t('adventure_btn', {'lv': '$level'}),
-                  icon: Icons.location_on_rounded,
+                  label: s.t('tracks_btn'),
+                  icon: Icons.map_rounded,
                   topColor: const Color(0xFFFFB929),
                   lipColor: const Color(0xFFCC7B00),
-                  onTap: () => _launch(GameMode.adventure),
+                  onTap: _openTracks,
                 ),
                 const SizedBox(height: 16),
                 _Arcade3DButton(
@@ -219,7 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: Icons.all_inclusive_rounded,
                   topColor: const Color(0xFF1BD193),
                   lipColor: const Color(0xFF0E9666),
-                  onTap: () => _launch(GameMode.classic),
+                  onTap: _launchClassic,
                 ),
 
                 const Spacer(flex: 2),
@@ -290,7 +322,7 @@ class _Arcade3DButtonState extends State<_Arcade3DButton> {
       },
       onTapCancel: () => setState(() => _pressed = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 80),
+        duration: const Duration(milliseconds: 70),
         transform: Matrix4.translationValues(0, _pressed ? 4 : 0, 0),
         height: 62,
         width: double.infinity,
@@ -298,16 +330,8 @@ class _Arcade3DButtonState extends State<_Arcade3DButton> {
           color: widget.topColor,
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
-            BoxShadow(
-              color: widget.lipColor,
-              offset: Offset(0, _pressed ? 2 : 6),
-              blurRadius: 0,
-            ),
-            const BoxShadow(
-              color: Color(0x33000000),
-              offset: Offset(0, 10),
-              blurRadius: 14,
-            ),
+            BoxShadow(color: widget.lipColor, offset: Offset(0, _pressed ? 2 : 6), blurRadius: 0),
+            const BoxShadow(color: Color(0x33000000), offset: Offset(0, 10), blurRadius: 14),
           ],
         ),
         child: Row(

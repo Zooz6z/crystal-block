@@ -26,8 +26,6 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateMixin {
   static const int _n = 8;
-  // Clear breathing room between user's finger and bottom edge of dragged piece!
-  static const double _fingerClearancePx = 96.0;
 
   final Random _rng = Random();
   final GlobalKey _boardKey = GlobalKey();
@@ -36,15 +34,25 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
   late int _level;
   int _themeIdx = 0;
+  int _blockStyleIdx = 0;
   int _classicWave = 1;
+
   int _score = 0;
   double _displayScore = 0;
   int _bestScore = 0;
   bool _beatBestThisRound = false;
+
   int _combo = 0;
   int _noClearStreak = 0;
+  int _combosEarned = 0;
+
+  // Track targets
   int _gemsTarget = 8;
   int _gemsGot = 0;
+  int _iceTotal = 0;
+  int _scoreTarget = 5000;
+  int _comboTarget = 4;
+
   bool _reviveUsed = false;
   bool _gameOver = false;
   bool _stageWon = false;
@@ -55,10 +63,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   late List<List<CellData?>> _grid;
   List<BlockPiece?> _tray = [null, null, null];
 
-  // Silky-smooth interpolated drag state
+  // ZERO-LAG 1:1 INSTANT DRAG STATE
   int? _dragSlot;
-  Offset? _targetDragPos;
-  Offset? _visualDragPos;
+  Offset? _dragPos;
   double _dragStartMs = 0;
   int? _hoverR;
   int? _hoverC;
@@ -74,12 +81,36 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   bool _bannerReady = false;
 
   BoardTheme get _theme => kBoardThemes[_themeIdx % kBoardThemes.length];
+  BlockStyle get _blockStyle => BlockStyle.values[_blockStyleIdx % BlockStyle.values.length];
+
+  /// Active explosive score multiplier (x1 -> x2 -> x3 -> x5 -> x8 -> x10)
+  int get _multiplier {
+    if (_combo <= 1) return 1;
+    if (_combo == 2) return 2;
+    if (_combo == 3) return 3;
+    if (_combo == 4) return 5;
+    if (_combo == 5) return 8;
+    return 10;
+  }
+
+  /// Smart dynamic lift: generous finger clearance in middle/top, smoothly eases near bottom row
+  /// so placing pieces in the last row & bottom corners is effortless!
+  double _computeDynamicLift(double fingerLocalY, double boardH, double pieceH) {
+    final baseLift = pieceH * 0.5 + 68.0;
+    final bottomLift = pieceH * 0.5 + 14.0;
+    // Start easing smoothly when finger enters bottom 42% of board down to below board edge
+    final startEaseY = boardH * 0.58;
+    final endEaseY = boardH + 45.0;
+    final t = ((fingerLocalY - startEaseY) / (endEaseY - startEaseY)).clamp(0.0, 1.0);
+    return baseLift + (bottomLift - baseLift) * t;
+  }
 
   @override
   void initState() {
     super.initState();
     _level = widget.initialLevel;
-    _themeIdx = widget.mode == GameMode.adventure ? (_level - 1) % kBoardThemes.length : 0;
+    _themeIdx = widget.mode.isTrack ? (_level - 1) % kBoardThemes.length : 0;
+    _blockStyleIdx = StorageService.instance.blockStyleIndex;
     _bestScore = StorageService.instance.bestScore;
     _setupRound();
 
@@ -92,50 +123,26 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       bool dirty = false;
 
       if (_introProgress < 1.0) {
-        _introProgress = ((_nowMs - _introStartMs) / 500.0).clamp(0.0, 1.0);
+        _introProgress = ((_nowMs - _introStartMs) / 460.0).clamp(0.0, 1.0);
         dirty = true;
       }
 
-      // Smooth rolling score animation
-      if ((_score - _displayScore).abs() > 0.4) {
-        _displayScore += (_score - _displayScore) * 0.22;
-        if ((_score - _displayScore).abs() <= 0.6) {
+      if ((_score - _displayScore).abs() > 0.5) {
+        _displayScore += (_score - _displayScore) * 0.24;
+        if ((_score - _displayScore).abs() <= 1.0) {
           _displayScore = _score.toDouble();
         }
         dirty = true;
       }
 
-      // Silky 120Hz spring-interpolated drag tracking + subtle magnetic pull toward snapped cell
-      if (_dragSlot != null && _targetDragPos != null && _visualDragPos != null) {
-        Offset goal = _targetDragPos!;
-        final piece = _tray[_dragSlot!];
-        if (piece != null && _hoverValid && _hoverR != null && _hoverC != null) {
-          final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
-          if (box != null) {
-            final cell = box.size.width / _n;
-            final th = piece.rows * cell;
-            final lift = th * 0.5 + _fingerClearancePx;
-            final snapCenterLocal = Offset(
-              (_hoverC! + piece.cols / 2.0) * cell,
-              (_hoverR! + piece.rows / 2.0) * cell,
-            );
-            final snapFingerGlobal = box.localToGlobal(snapCenterLocal) + Offset(0, lift);
-            // Gentle 26% magnetic blend so placement feels silky & effortless
-            goal = Offset.lerp(goal, snapFingerGlobal, 0.26)!;
-          }
-        }
-        final next = Offset.lerp(_visualDragPos!, goal, 0.48)!;
-        if ((next - _visualDragPos!).distanceSquared > 0.04 || (_nowMs - _dragStartMs) < 160) {
-          _visualDragPos = next;
-          dirty = true;
-        }
+      if (_dragSlot != null && (_nowMs - _dragStartMs) < 130) {
+        dirty = true;
       }
 
-      // Animate placed cell landing pops
       for (int r = 0; r < _n; r++) {
         for (int c = 0; c < _n; c++) {
           final d = _grid[r][c];
-          if (d != null && (_nowMs - d.placedAtMs) < 180) {
+          if (d != null && (_nowMs - d.placedAtMs) < 170) {
             dirty = true;
           }
         }
@@ -176,6 +183,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     _beatBestThisRound = _bestScore == 0;
     _combo = 0;
     _noClearStreak = 0;
+    _combosEarned = 0;
     _reviveUsed = false;
     _gameOver = false;
     _stageWon = false;
@@ -185,17 +193,27 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     _particles.clear();
     _popups.clear();
 
-    if (widget.mode == GameMode.adventure) {
-      _gemsTarget = (6 + _level * 2).clamp(8, 16);
+    if (widget.mode == GameMode.trackGems) {
+      _gemsTarget = (6 + _level * 2).clamp(8, 22);
       _gemsGot = 0;
-      _seedAdventureGems();
+      _seedTrackPattern(withGems: true, withIce: false);
+    } else if (widget.mode == GameMode.trackIce) {
+      _seedTrackPattern(withGems: false, withIce: true);
+      _iceTotal = _countIce();
+    } else if (widget.mode == GameMode.trackScore) {
+      _scoreTarget = 4000 + (_level - 1) * 3500;
+      _seedTrackPattern(withGems: false, withIce: false, sparse: true);
+    } else if (widget.mode == GameMode.trackCombo) {
+      _comboTarget = (3 + _level).clamp(4, 15);
+      _seedTrackPattern(withGems: false, withIce: false, sparse: true);
     }
+
     _refillTray(ensureFit: true);
     SoundService.instance.play('sweep.wav');
   }
 
-  void _seedAdventureGems() {
-    final pat = _level % 4;
+  void _seedTrackPattern({required bool withGems, required bool withIce, bool sparse = false}) {
+    final pat = _level % 5;
     final pts = <List<int>>[];
     if (pat == 1) {
       pts.addAll([[2,3],[2,4],[3,2],[3,5],[4,2],[4,5],[5,3],[5,4]]);
@@ -206,16 +224,47 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       }
     } else if (pat == 3) {
       pts.addAll([[1,1],[1,6],[6,1],[6,6],[3,3],[3,4],[4,3],[4,4]]);
-    } else {
+    } else if (pat == 4) {
       for (int i = 1; i <= 6; i++) {
         pts.add([i, i]);
+        if (i != 7 - i) pts.add([i, 7 - i]);
+      }
+    } else {
+      for (int c = 1; c <= 6; c++) {
+        pts.add([2, c]);
+        pts.add([5, c]);
       }
     }
-    final gemCnt = min(pts.length, max(4, (_gemsTarget * 0.6).ceil()));
-    for (int i = 0; i < pts.length; i++) {
+    final usePts = sparse ? pts.take(6).toList() : pts;
+    final gemCnt = withGems ? min(usePts.length, max(4, (_gemsTarget * 0.6).ceil())) : 0;
+    for (int i = 0; i < usePts.length; i++) {
       final col = _theme.blockColors[i % _theme.blockColors.length];
-      _grid[pts[i][0]][pts[i][1]] = CellData(color: col, hasGem: i < gemCnt);
+      _grid[usePts[i][0]][usePts[i][1]] = CellData(
+        color: col,
+        hasGem: i < gemCnt,
+        iceLayers: withIce ? 1 : 0,
+      );
     }
+  }
+
+  int _countIce() {
+    int n = 0;
+    for (final row in _grid) {
+      for (final c in row) {
+        if ((c?.iceLayers ?? 0) > 0) n++;
+      }
+    }
+    return n;
+  }
+
+  int _boardGemCount() {
+    int n = 0;
+    for (final row in _grid) {
+      for (final c in row) {
+        if (c?.hasGem == true) n++;
+      }
+    }
+    return n;
   }
 
   bool _canPlace(BlockPiece p, int sr, int sc) {
@@ -237,18 +286,8 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     return false;
   }
 
-  int _boardGemCount() {
-    int n = 0;
-    for (final row in _grid) {
-      for (final c in row) {
-        if (c?.hasGem == true) n++;
-      }
-    }
-    return n;
-  }
-
   void _refillTray({bool ensureFit = false}) {
-    final needGems = widget.mode == GameMode.adventure && (_boardGemCount() + _gemsGot < _gemsTarget);
+    final needGems = widget.mode == GameMode.trackGems && (_boardGemCount() + _gemsGot < _gemsTarget);
     final next = List<BlockPiece?>.filled(3, null);
     for (int i = 0; i < 3; i++) {
       BlockPiece? chosen;
@@ -285,12 +324,13 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
     final local = box.globalToLocal(globalPos);
-    final cell = box.size.width / _n;
+    final boardW = box.size.width;
+    final boardH = box.size.height;
+    final cell = boardW / _n;
 
     final tw = piece.cols * cell;
     final th = piece.rows * cell;
-    // Exact same finger clearance used by the floating piece!
-    final lift = th * 0.5 + _fingerClearancePx;
+    final lift = _computeDynamicLift(local.dy, boardH, th);
 
     final exactC = (local.dx - tw / 2) / cell;
     final exactR = (local.dy - th / 2 - lift) / cell;
@@ -299,9 +339,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     int bestC = exactC.round();
     bool valid = _canPlace(piece, bestR, bestC);
 
-    // Forgiving smart magnetic snap radius (0.85 cells)
+    // Super forgiving magnetic smart-snap (0.92 cell radius)
     if (!valid) {
-      double bestDist = 0.85;
+      double bestDist = 0.92;
       for (int dr = -1; dr <= 1; dr++) {
         for (int dc = -1; dc <= 1; dc++) {
           final nr = bestR + dr;
@@ -371,8 +411,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     }
     _tray[slot] = null;
 
-    // Generous placement score + crisp floating +points at drop spot
-    final placePts = piece.cells.length * 2;
+    final placePts = piece.cells.length * 10;
     int gained = placePts;
     final dropCx = (sc + piece.cols / 2.0) * cell;
     final dropCy = (sr + piece.rows / 2.0) * cell;
@@ -398,138 +437,173 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
     final totalLines = fullRows.length + fullCols.length;
     int gemsHit = 0;
+    bool iceCracked = false;
     bool boardEmpty = false;
 
     if (totalLines > 0) {
       _combo++;
       _noClearStreak = 0;
+      if (_combo >= 2) _combosEarned++;
 
+      final toClear = <String>{};
       for (final r in fullRows) {
         _flashes.add(ClearFlashFx(isRow: true, index: r, color: piece.color.base, startMs: _nowMs, durMs: 280));
         for (int c = 0; c < _n; c++) {
-          if (_grid[r][c]?.hasGem == true) gemsHit++;
-          _spawnSparks(c * cell + cell / 2, r * cell + cell / 2, piece.color.top, count: 6);
-          _grid[r][c] = null;
+          toClear.add('$r,$c');
         }
       }
       for (final c in fullCols) {
         _flashes.add(ClearFlashFx(isRow: false, index: c, color: piece.color.base, startMs: _nowMs, durMs: 280));
         for (int r = 0; r < _n; r++) {
-          if (_grid[r][c]?.hasGem == true) gemsHit++;
-          _spawnSparks(c * cell + cell / 2, r * cell + cell / 2, piece.color.top, count: 6);
+          toClear.add('$r,$c');
+        }
+      }
+
+      for (final key in toClear) {
+        final parts = key.split(',');
+        final r = int.parse(parts[0]);
+        final c = int.parse(parts[1]);
+        final cellData = _grid[r][c];
+        if (cellData == null) continue;
+        _spawnSparks(c * cell + cell / 2, r * cell + cell / 2, piece.color.top, count: 6);
+        if (cellData.iceLayers > 0) {
+          // Crack ice layer first instead of removing block!
+          _grid[r][c] = cellData.copyWith(iceLayers: cellData.iceLayers - 1, placedAtMs: _nowMs);
+          iceCracked = true;
+        } else {
+          if (cellData.hasGem) gemsHit++;
           _grid[r][c] = null;
         }
       }
 
-      // Generous juicy bonus scaling!
-      final lineBonus = totalLines == 1
-          ? 60
-          : (totalLines == 2 ? 180 : (totalLines == 3 ? 360 : 600));
-      final comboBonus = _combo >= 2 ? _combo * 50 : 0;
-      int clearBonus = lineBonus + comboBonus;
+      if (iceCracked) {
+        SoundService.instance.play('ice_crack.wav');
+      }
+
+      // EXPLOSIVE ARCADE SCORING: scales to +1,000, +5,000, +10,000 with x2..x10 multiplier!
+      final baseLinePts = totalLines == 1
+          ? 200
+          : (totalLines == 2 ? 600 : (totalLines == 3 ? 1500 : 3000));
+      final mult = _multiplier;
+      int clearBonus = baseLinePts * mult;
 
       boardEmpty = _grid.every((row) => row.every((e) => e == null));
-      if (boardEmpty) clearBonus += 1000;
+      if (boardEmpty) clearBonus += 10000 * mult;
 
       gained += clearBonus;
 
-      if (boardEmpty || totalLines >= 3 || _combo >= 4) {
-        SoundService.instance.play('clear_mega.wav');
-        SoundService.instance.megaHaptic();
-      } else if (totalLines == 2 || _combo >= 2) {
-        SoundService.instance.play('clear_2.wav');
-        SoundService.instance.clearHaptic();
-      } else {
-        SoundService.instance.play('clear_1.wav');
-        SoundService.instance.clearHaptic();
-      }
-
-      // Big colorful arcade praise word!
-      String praiseWord;
+      // Determine Human Voice Announcer Tier & Praise Text
+      String voiceTier;
+      String praiseKey;
       Color praiseColor;
       double praiseSize;
-      if (boardEmpty) {
-        praiseWord = AppStrings.instance.t('perfect_clear');
-        praiseColor = const Color(0xFFFFB300);
-        praiseSize = 36;
-      } else if (totalLines >= 4 || _combo >= 5) {
-        praiseWord = 'UNBELIEVABLE!';
+
+      if (boardEmpty || clearBonus >= 4500 || totalLines >= 4 || _combo >= 6) {
+        voiceTier = 'unbelievable';
+        praiseKey = boardEmpty ? 'perfect_clear' : 'praise_unbelievable';
         praiseColor = const Color(0xFFE91E63);
-        praiseSize = 36;
-      } else if (totalLines == 3 || _combo >= 3) {
-        praiseWord = 'AMAZING!';
-        praiseColor = const Color(0xFF9C27B0);
         praiseSize = 35;
-      } else if (totalLines == 2 || _combo == 2) {
-        praiseWord = 'GREAT!';
-        praiseColor = const Color(0xFFFF7010);
+      } else if (clearBonus >= 2400 || totalLines == 3 || _combo == 5) {
+        voiceTier = 'amazing';
+        praiseKey = 'praise_amazing';
+        praiseColor = const Color(0xFF9C27B0);
         praiseSize = 34;
-      } else {
-        praiseWord = 'GOOD!';
-        praiseColor = const Color(0xFF00B894);
+      } else if (clearBonus >= 1200 || _combo == 4) {
+        voiceTier = 'excellent';
+        praiseKey = 'praise_excellent';
+        praiseColor = const Color(0xFFFF6D00);
+        praiseSize = 33;
+      } else if (totalLines == 2 || _combo == 3) {
+        voiceTier = 'great';
+        praiseKey = 'praise_great';
+        praiseColor = const Color(0xFFFF8F00);
         praiseSize = 32;
+      } else if (_combo == 2) {
+        voiceTier = 'very_good';
+        praiseKey = 'praise_very_good';
+        praiseColor = const Color(0xFF00BFA5);
+        praiseSize = 31;
+      } else {
+        voiceTier = 'good';
+        praiseKey = 'praise_good';
+        praiseColor = const Color(0xFF00B894);
+        praiseSize = 30;
       }
 
-      // Center popup around cleared area
+      // Dedicated Mega-Bonus Jackpot sound for huge +1,000+ or x5+ hits!
+      if (clearBonus >= 1000 || mult >= 5 || boardEmpty) {
+        SoundService.instance.play('mega_bonus.wav', vol: 0.95);
+        SoundService.instance.megaHaptic();
+      } else if (totalLines >= 2 || _combo >= 2) {
+        SoundService.instance.play('clear_2.wav', vol: 0.80);
+        SoundService.instance.clearHaptic();
+      } else {
+        SoundService.instance.play('clear_1.wav', vol: 0.78);
+        SoundService.instance.clearHaptic();
+      }
+
+      // Play REAL Human Voice Announcer (AR or EN)!
+      SoundService.instance.playVoice(voiceTier);
+
       final popX = boardW * 0.50;
       final popY = dropCy.clamp(boardW * 0.28, boardW * 0.68);
+      final s = AppStrings.instance;
 
       _popups.add(CalloutPopup(
         x: popX,
-        y: popY - 12,
-        text: praiseWord,
+        y: popY - 14,
+        text: s.t(praiseKey),
         color: praiseColor,
         strokeColor: Colors.white,
         size: praiseSize,
         startMs: _nowMs,
-        decay: 0.014,
-        riseSpeed: 0.72,
+        decay: 0.013,
+        riseSpeed: 0.70,
       ));
 
+      final bonusLabel = mult >= 2 ? '+$clearBonus  (x$mult!)' : '+$clearBonus';
       _popups.add(CalloutPopup(
         x: popX,
         y: popY + 26,
-        text: '+$clearBonus',
-        color: const Color(0xFFFF8F00),
+        text: bonusLabel,
+        color: clearBonus >= 1000 ? const Color(0xFFFFB300) : const Color(0xFFFF7A18),
         strokeColor: Colors.white,
-        size: 30,
-        startMs: _nowMs + 40,
-        decay: 0.015,
-        riseSpeed: 0.90,
+        size: clearBonus >= 1000 ? 31 : 27,
+        startMs: _nowMs + 35,
+        decay: 0.014,
+        riseSpeed: 0.88,
       ));
 
       if (_combo >= 2) {
         _popups.add(CalloutPopup(
           x: popX,
-          y: popY - 48,
-          text: AppStrings.instance.t('combo', {'n': '$_combo'}),
+          y: popY - 52,
+          text: s.t('combo', {'n': '$_combo'}),
           color: const Color(0xFF1A6BF0),
           strokeColor: Colors.white,
-          size: 24,
+          size: 23,
           startMs: _nowMs + 20,
-          decay: 0.015,
-          riseSpeed: 0.80,
+          decay: 0.014,
+          riseSpeed: 0.78,
         ));
       }
     } else {
-      // Show subtle crisp placement points right where the piece landed
       _popups.add(CalloutPopup(
         x: dropCx,
         y: dropCy,
         text: '+$placePts',
         color: _theme.scoreColor,
         strokeColor: Colors.white,
-        size: 20,
+        size: 19,
         startMs: _nowMs,
         decay: 0.028,
         riseSpeed: 1.0,
       ));
       _noClearStreak++;
-      // Forgiving 4-move combo window so combos stay alive longer!
       if (_noClearStreak >= 4) _combo = 0;
     }
 
-    if (gemsHit > 0 && widget.mode == GameMode.adventure) {
+    if (gemsHit > 0 && widget.mode == GameMode.trackGems) {
       _gemsGot = min(_gemsTarget, _gemsGot + gemsHit);
     }
 
@@ -542,33 +616,33 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       if (wasBelow) {
         _popups.add(CalloutPopup(
           x: boardW * 0.5,
-          y: boardW * 0.18,
+          y: boardW * 0.16,
           text: AppStrings.instance.t('new_best'),
           color: const Color(0xFFFFB300),
           strokeColor: Colors.white,
-          size: 26,
+          size: 25,
           startMs: _nowMs,
-          decay: 0.013,
-          riseSpeed: 0.55,
+          decay: 0.012,
+          riseSpeed: 0.50,
         ));
       }
     }
 
-    // Classic auto-changes theme smoothly every 600 points or full board clear
+    // Classic auto-evolves BOTH board theme AND block design every 5,000 points or Perfect Clear!
     if (widget.mode == GameMode.classic) {
-      final wave = (_score ~/ 600) + 1;
+      final wave = (_score ~/ 5000) + 1;
       if (wave > _classicWave || boardEmpty) {
         _classicWave = max(_classicWave + 1, wave);
         _themeIdx = (_themeIdx + 1) % kBoardThemes.length;
+        _blockStyleIdx = (_blockStyleIdx + 1) % BlockStyle.values.length;
         final newCol = _theme.blockColors.first;
         for (int r = 0; r < _n; r++) {
           for (int c = 0; c < _n; c++) {
             if (_grid[r][c] != null) {
-              _grid[r][c] = CellData(
+              _grid[r][c] = _grid[r][c]!.copyWith(
                 color: _theme.blockColors.length == 1
                     ? newCol
                     : _theme.blockColors[(r + c) % _theme.blockColors.length],
-                hasGem: _grid[r][c]!.hasGem,
               );
             }
           }
@@ -581,16 +655,30 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
       _refillTray();
     }
 
-    if (widget.mode == GameMode.adventure && _gemsGot >= _gemsTarget) {
+    // Check Challenge Track Stage Completion!
+    bool wonTrack = false;
+    if (widget.mode == GameMode.trackGems && _gemsGot >= _gemsTarget) {
+      wonTrack = true;
+    } else if (widget.mode == GameMode.trackIce && _countIce() == 0 && _iceTotal > 0) {
+      wonTrack = true;
+    } else if (widget.mode == GameMode.trackScore && _score >= _scoreTarget) {
+      wonTrack = true;
+    } else if (widget.mode == GameMode.trackCombo && _combosEarned >= _comboTarget) {
+      wonTrack = true;
+    }
+
+    if (wonTrack) {
       _stageWon = true;
-      StorageService.instance.setAdventureLevel(_level + 1);
+      StorageService.instance.setTrackLevel(widget.mode.trackId, _level + 1);
       SoundService.instance.play('win.wav');
+      SoundService.instance.playVoice('excellent');
       AdService.instance.maybeShowInterstitial();
-      Future.delayed(const Duration(milliseconds: 520), () {
+      Future.delayed(const Duration(milliseconds: 650), () {
         if (!mounted) return;
         setState(() {
           _level++;
           _themeIdx = (_level - 1) % kBoardThemes.length;
+          _blockStyleIdx = (_blockStyleIdx + 1) % BlockStyle.values.length;
           _setupRound();
         });
       });
@@ -607,7 +695,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     }
   }
 
-  void _spawnSparks(double x, double y, Color col, {int count = 5}) {
+  void _spawnSparks(double x, double y, Color col, {int count = 6}) {
     const confetti = [
       Color(0xFFFFD426),
       Color(0xFFFF5252),
@@ -617,7 +705,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     ];
     for (int i = 0; i < count; i++) {
       final a = _rng.nextDouble() * pi * 2;
-      final sp = 1.6 + _rng.nextDouble() * 4.4;
+      final sp = 1.6 + _rng.nextDouble() * 4.6;
       _particles.add(SparkParticle(
         x: x,
         y: y,
@@ -625,8 +713,26 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         vy: sin(a) * sp - 1.5,
         size: 5 + _rng.nextDouble() * 6,
         color: i == 0 ? col : confetti[_rng.nextInt(confetti.length)],
-        decay: 0.028 + _rng.nextDouble() * 0.02,
+        decay: 0.026 + _rng.nextDouble() * 0.02,
       ));
+    }
+  }
+
+  String _trackGoalText() {
+    final s = AppStrings.instance;
+    final stg = s.t('stage_badge', {'lv': '$_level'});
+    switch (widget.mode) {
+      case GameMode.trackGems:
+        return '$stg  ◆ $_gemsGot/$_gemsTarget';
+      case GameMode.trackIce:
+        final broken = _iceTotal - _countIce();
+        return '$stg  ❄ $broken/$_iceTotal';
+      case GameMode.trackScore:
+        return '$stg  ⚡ $_score/$_scoreTarget';
+      case GameMode.trackCombo:
+        return '$stg  🔥 $_combosEarned/$_comboTarget';
+      case GameMode.classic:
+        return '';
     }
   }
 
@@ -660,13 +766,33 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     },
                   ),
                   ListTile(
+                    leading: Icon(SoundService.instance.isVoiceEnabled
+                        ? Icons.record_voice_over_rounded
+                        : Icons.voice_over_off_rounded),
+                    title: Text(SoundService.instance.isVoiceEnabled ? s.t('voice_off') : s.t('voice_on')),
+                    onTap: () async {
+                      await SoundService.instance.toggleVoice();
+                      setDlg(() {});
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.widgets_rounded),
+                    title: Text(s.t('change_block_style', {'name': s.t('style_$_blockStyleIdx')})),
+                    onTap: () async {
+                      final next = (_blockStyleIdx + 1) % BlockStyle.values.length;
+                      await StorageService.instance.setBlockStyleIndex(next);
+                      SoundService.instance.play('click.wav');
+                      setDlg(() {});
+                      if (mounted) setState(() => _blockStyleIdx = next);
+                    },
+                  ),
+                  ListTile(
                     leading: const Icon(Icons.palette_rounded),
                     title: Text(s.t('change_theme')),
                     onTap: () {
                       Navigator.pop(ctx);
-                      setState(() {
-                        _themeIdx = (_themeIdx + 1) % kBoardThemes.length;
-                      });
+                      setState(() => _themeIdx = (_themeIdx + 1) % kBoardThemes.length);
                       SoundService.instance.play('click.wav');
                     },
                   ),
@@ -687,17 +813,6 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     },
                   ),
                   const Divider(),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.language_rounded, size: 18),
-                        const SizedBox(width: 6),
-                        Text(s.t('language'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                      ],
-                    ),
-                  ),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -802,29 +917,28 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             children: [
               Column(
                 children: [
-                  // Minimal Header (Crown + Best | Adventure Pill | Settings Gear)
                   Directionality(
                     textDirection: TextDirection.ltr,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
+                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFC107), size: 30),
+                              const Icon(Icons.emoji_events_rounded, color: Color(0xFFFFC107), size: 28),
                               const SizedBox(width: 6),
                               Text(
                                 '$_bestScore',
                                 style: const TextStyle(
-                                  fontSize: 22,
+                                  fontSize: 21,
                                   fontWeight: FontWeight.w900,
                                   color: Color(0xFFE6A100),
                                 ),
                               ),
                             ],
                           ),
-                          if (widget.mode == GameMode.adventure)
+                          if (widget.mode.isTrack)
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                               decoration: BoxDecoration(
@@ -833,31 +947,31 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                                 border: Border.all(color: _theme.boardBorder, width: 1.5),
                               ),
                               child: Text(
-                                '${s.t('stage_badge', {'lv': '$_level'})}  ◆ $_gemsGot/$_gemsTarget',
+                                _trackGoalText(),
                                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: _theme.scoreColor),
                               ),
                             ),
                           IconButton(
                             onPressed: _showSettingsDialog,
-                            icon: Icon(Icons.settings_rounded, color: _theme.iconColor, size: 30),
+                            icon: Icon(Icons.settings_rounded, color: _theme.iconColor, size: 28),
                           ),
                         ],
                       ),
                     ),
                   ),
 
-                  // Huge Centered Rolling Score + Live Combo Streak Badge
+                  // Huge Centered Rolling Score + Live Multiplier Badge
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Column(
                       children: [
                         AnimatedScale(
                           scale: _combo >= 2 ? 1.12 : 1.0,
-                          duration: const Duration(milliseconds: 160),
+                          duration: const Duration(milliseconds: 150),
                           child: Text(
                             '${_displayScore.round()}',
                             style: TextStyle(
-                              fontSize: 48,
+                              fontSize: 46,
                               fontWeight: FontWeight.w900,
                               color: _theme.scoreColor,
                               height: 1.0,
@@ -868,18 +982,18 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                           height: 24,
                           child: AnimatedOpacity(
                             opacity: _combo >= 2 ? 1.0 : 0.0,
-                            duration: const Duration(milliseconds: 200),
+                            duration: const Duration(milliseconds: 180),
                             child: Container(
                               margin: const EdgeInsets.only(top: 2),
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
                               decoration: BoxDecoration(
                                 gradient: const LinearGradient(
-                                  colors: [Color(0xFFFF8F00), Color(0xFFFF3D57)],
+                                  colors: [Color(0xFFFF8F00), Color(0xFFFF2E63)],
                                 ),
                                 borderRadius: BorderRadius.circular(99),
                               ),
                               child: Text(
-                                '🔥 ${s.t('combo', {'n': '$_combo'})}',
+                                '🔥 ${s.t('combo', {'n': '$_combo'})} · x$_multiplier',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w900,
@@ -902,19 +1016,20 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                           aspectRatio: 1.0,
                           child: Container(
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(color: _theme.boardBorder, width: 3.0),
                               boxShadow: const [
-                                BoxShadow(color: Color(0x18000000), blurRadius: 12, offset: Offset(0, 4)),
+                                BoxShadow(color: Color(0x1C000000), blurRadius: 14, offset: Offset(0, 5)),
                               ],
                             ),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(7),
+                              borderRadius: BorderRadius.circular(9),
                               child: CustomPaint(
                                 key: _boardKey,
                                 painter: ArcadeBoardPainter(
                                   grid: _grid,
                                   theme: _theme,
+                                  blockStyle: _blockStyle,
                                   ghostPiece: (_dragSlot != null && _hoverValid) ? _tray[_dragSlot!] : null,
                                   ghostR: _hoverR ?? 0,
                                   ghostC: _hoverC ?? 0,
@@ -935,7 +1050,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     ),
                   ),
 
-                  // Open 3-Piece Tray
+                  // Open 3-Piece Tray with ZERO-LAG instant 1:1 Pointer Tracking
                   SizedBox(
                     height: 120,
                     child: Padding(
@@ -955,15 +1070,17 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                                 setState(() {
                                   _dragSlot = idx;
                                   _dragStartMs = _nowMs;
-                                  _targetDragPos = ev.position;
-                                  _visualDragPos = ev.position;
+                                  _dragPos = ev.position;
                                   _updateHover(ev.position, piece);
                                 });
                               },
                               onPointerMove: (ev) {
                                 if (_dragSlot != idx || piece == null) return;
-                                _targetDragPos = ev.position;
-                                _updateHover(ev.position, piece);
+                                // Instant 1:1 update in same frame — zero lag!
+                                setState(() {
+                                  _dragPos = ev.position;
+                                  _updateHover(ev.position, piece);
+                                });
                               },
                               onPointerUp: (_) {
                                 if (_dragSlot != idx) return;
@@ -971,11 +1088,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                                   if (_hoverValid && _hoverR != null && _hoverC != null) {
                                     _placeAt(idx, _hoverR!, _hoverC!);
                                   } else {
-                                    SoundService.instance.play('return.wav', vol: 0.65);
+                                    SoundService.instance.play('return.wav', vol: 0.60);
                                   }
                                   _dragSlot = null;
-                                  _targetDragPos = null;
-                                  _visualDragPos = null;
+                                  _dragPos = null;
                                   _hoverValid = false;
                                   _previewRows = {};
                                   _previewCols = {};
@@ -985,8 +1101,7 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                                 if (_dragSlot != idx) return;
                                 setState(() {
                                   _dragSlot = null;
-                                  _targetDragPos = null;
-                                  _visualDragPos = null;
+                                  _dragPos = null;
                                   _hoverValid = false;
                                   _previewRows = {};
                                   _previewCols = {};
@@ -997,7 +1112,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                                 child: piece == null
                                     ? const SizedBox.expand()
                                     : CustomPaint(
-                                        painter: TrayPiecePainter(piece: piece, maxTile: 22),
+                                        painter: TrayPiecePainter(
+                                          piece: piece,
+                                          blockStyle: _blockStyle,
+                                          maxTile: 22,
+                                        ),
                                         child: const SizedBox.expand(),
                                       ),
                               ),
@@ -1019,22 +1138,27 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                 ],
               ),
 
-              // Floating Dragged Piece with generous 96px finger clearance + smooth pickup scale!
-              if (_dragSlot != null && _visualDragPos != null && _tray[_dragSlot!] != null)
+              // Floating Dragged Piece: 1:1 instant position + Smart Dynamic Lift!
+              if (_dragSlot != null && _dragPos != null && _tray[_dragSlot!] != null)
                 Builder(
                   builder: (_) {
                     final piece = _tray[_dragSlot!]!;
                     final box = _boardKey.currentContext?.findRenderObject() as RenderBox?;
-                    final cell = (box?.size.width ?? 320.0) / _n;
+                    final boardW = box?.size.width ?? 320.0;
+                    final boardH = box?.size.height ?? 320.0;
+                    final cell = boardW / _n;
+                    final localY = box != null ? box.globalToLocal(_dragPos!).dy : 0.0;
+
                     final w = piece.cols * cell + 8;
                     final h = piece.rows * cell + 8;
-                    final lift = (piece.rows * cell) * 0.5 + _fingerClearancePx;
-                    final age = (_nowMs - _dragStartMs).clamp(0.0, 120.0);
-                    final scale = Curves.easeOutBack.transform(age / 120.0) * 0.42 + 0.58;
+                    final lift = _computeDynamicLift(localY, boardH, piece.rows * cell);
+
+                    final age = (_nowMs - _dragStartMs).clamp(0.0, 95.0);
+                    final scale = Curves.easeOutCubic.transform(age / 95.0) * 0.38 + 0.62;
 
                     return Positioned(
-                      left: _visualDragPos!.dx - w / 2,
-                      top: _visualDragPos!.dy - h / 2 - lift,
+                      left: _dragPos!.dx - w / 2,
+                      top: _dragPos!.dy - h / 2 - lift,
                       child: IgnorePointer(
                         child: Transform.scale(
                           scale: scale,
@@ -1042,7 +1166,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                             width: w,
                             height: h,
                             child: CustomPaint(
-                              painter: TrayPiecePainter(piece: piece, maxTile: cell),
+                              painter: TrayPiecePainter(
+                                piece: piece,
+                                blockStyle: _blockStyle,
+                                maxTile: cell,
+                              ),
                             ),
                           ),
                         ),

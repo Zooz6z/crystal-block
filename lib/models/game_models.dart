@@ -2,7 +2,21 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'themes.dart';
 
-enum GameMode { adventure, classic }
+enum GameMode { classic, trackGems, trackIce, trackScore, trackCombo }
+
+extension GameModeExt on GameMode {
+  String get trackId {
+    switch (this) {
+      case GameMode.classic: return 'classic';
+      case GameMode.trackGems: return 'gems';
+      case GameMode.trackIce: return 'ice';
+      case GameMode.trackScore: return 'score';
+      case GameMode.trackCombo: return 'combo';
+    }
+  }
+
+  bool get isTrack => this != GameMode.classic;
+}
 
 class BlockPiece {
   final List<List<int>> cells;
@@ -35,12 +49,24 @@ class BlockPiece {
 class CellData {
   final BlockColor color;
   final bool hasGem;
+  final int iceLayers; // 0 = normal, 1 = frozen (needs 2nd clear to shatter)
   final double placedAtMs;
+
   const CellData({
     required this.color,
     this.hasGem = false,
+    this.iceLayers = 0,
     this.placedAtMs = -1000.0,
   });
+
+  CellData copyWith({BlockColor? color, bool? hasGem, int? iceLayers, double? placedAtMs}) {
+    return CellData(
+      color: color ?? this.color,
+      hasGem: hasGem ?? this.hasGem,
+      iceLayers: iceLayers ?? this.iceLayers,
+      placedAtMs: placedAtMs ?? this.placedAtMs,
+    );
+  }
 }
 
 class ClearFlashFx {
@@ -91,8 +117,8 @@ class CalloutPopup {
     required this.size,
     required this.startMs,
     this.strokeColor = Colors.white,
-    this.decay = 0.015,
-    this.riseSpeed = 0.85,
+    this.decay = 0.013,
+    this.riseSpeed = 0.78,
   }) : life = 1.0;
 }
 
@@ -103,7 +129,6 @@ class ShapeSpec {
 }
 
 const List<ShapeSpec> kBlockShapes = [
-  // Lines
   ShapeSpec(8,  [[0,0],[0,1]]),
   ShapeSpec(8,  [[0,0],[1,0]]),
   ShapeSpec(11, [[0,0],[0,1],[0,2]]),
@@ -112,17 +137,14 @@ const List<ShapeSpec> kBlockShapes = [
   ShapeSpec(8,  [[0,0],[1,0],[2,0],[3,0]]),
   ShapeSpec(5,  [[0,0],[0,1],[0,2],[0,3],[0,4]]),
   ShapeSpec(5,  [[0,0],[1,0],[2,0],[3,0],[4,0]]),
-  // Squares & Rectangles
   ShapeSpec(12, [[0,0],[0,1],[1,0],[1,1]]),
   ShapeSpec(7,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2]]),
   ShapeSpec(7,  [[0,0],[0,1],[1,0],[1,1],[2,0],[2,1]]),
   ShapeSpec(5,  [[0,0],[0,1],[0,2],[1,0],[1,1],[1,2],[2,0],[2,1],[2,2]]),
-  // Diagonals
   ShapeSpec(7,  [[0,0],[1,1]]),
   ShapeSpec(7,  [[0,1],[1,0]]),
   ShapeSpec(6,  [[0,0],[1,1],[2,2]]),
   ShapeSpec(6,  [[0,2],[1,1],[2,0]]),
-  // L & Corners
   ShapeSpec(10, [[0,0],[1,0],[1,1]]),
   ShapeSpec(10, [[0,1],[1,0],[1,1]]),
   ShapeSpec(10, [[0,0],[0,1],[1,0]]),
@@ -133,7 +155,6 @@ const List<ShapeSpec> kBlockShapes = [
   ShapeSpec(6,  [[0,0],[0,1],[0,2],[1,2]]),
   ShapeSpec(5,  [[0,0],[1,0],[2,0],[2,1],[2,2]]),
   ShapeSpec(5,  [[0,2],[1,2],[2,0],[2,1],[2,2]]),
-  // T & Z
   ShapeSpec(7,  [[0,0],[0,1],[0,2],[1,1]]),
   ShapeSpec(7,  [[1,0],[1,1],[1,2],[0,1]]),
   ShapeSpec(6,  [[0,0],[1,0],[2,0],[1,1]]),
@@ -157,6 +178,6 @@ BlockPiece createRandomPiece(Random rng, BoardTheme theme, {bool allowGem = fals
     }
   }
   final color = theme.blockColors[rng.nextInt(theme.blockColors.length)];
-  final gemIdx = (allowGem && rng.nextDouble() < 0.5) ? rng.nextInt(chosen.cells.length) : -1;
+  final gemIdx = (allowGem && rng.nextDouble() < 0.55) ? rng.nextInt(chosen.cells.length) : -1;
   return BlockPiece(cells: chosen.cells, color: color, gemIndex: gemIdx);
 }
